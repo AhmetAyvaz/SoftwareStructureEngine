@@ -1,0 +1,27 @@
+{
+  "1": {
+    "ahmet": "Kayıt 1 için ahmet verisi - JSON DOSYADAN",
+    "tunahan": "Kayıt 1 için tunahan verisi",
+    "ayvaz": "Kayıt 1 için ayvaz verisi",
+    "timestamp": "2025-12-24 22:00:00"
+  },
+  "2": {
+    "ahmet": "Kayıt 2 için ahmet verisi - JSON DOSYADAN",
+    "tunahan": "Kayıt 2 için tunahan verisi",
+    "ayvaz": "Kayıt 2 için ayvaz verisi",
+    "timestamp": "2025-12-24 22:01:00"
+  },
+  "3": {
+    "ahmet": "Kayıt 3 için ahmet verisi - JSON DOSYADAN",
+    "tunahan": "Kayıt 3 için tunahan verisi",
+    "ayvaz": "Kayıt 3 için ayvaz verisi",
+    "timestamp": "2025-12-24 22:02:00"
+  },
+  "5": {
+    "ahmet": "Kayıt 5 için VIP ahmet verisi - JSON DOSYADAN",
+    "tunahan": "Kayıt 5 için VIP tunahan verisi",
+    "ayvaz": "Kayıt 5 için VIP ayvaz verisi",
+    "timestamp": "2025-12-24 22:05:00",
+    "vip_status": true
+  }
+}

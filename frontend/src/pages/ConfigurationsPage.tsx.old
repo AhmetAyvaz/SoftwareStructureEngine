@@ -1,0 +1,833 @@
+/**
+ * System Configurations Page
+ */
+import React, { useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Settings, Mail, CheckCircle, Send, Clock, History, Trash2, X, Calendar, Users, FileText, Upload, Eye } from 'lucide-react';
+
+export default function ConfigurationsPage() {
+  const [activeTab, setActiveTab] = useState('smtp');
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
+          <Settings className="w-7 h-7" />
+          Yapılandırmalar
+        </h2>
+        <p className="text-gray-600 mt-2">Sistem ayarları ve yapılandırmalar</p>
+      </div>
+
+      {/* Tabs */}
+      <div className="bg-white rounded-xl shadow-md border border-gray-200">
+        <div className="border-b border-gray-200">
+          <nav className="flex">
+            <button
+              onClick={() => setActiveTab('smtp')}
+              className={`px-6 py-4 text-sm font-medium border-b-2 flex items-center gap-2 ${
+                activeTab === 'smtp'
+                  ? 'border-indigo-500 text-indigo-600'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+              }`}
+            >
+              <Mail className="w-4 h-4" />
+              SMTP Ayarları
+            </button>
+            <button
+              onClick={() => setActiveTab('email')}
+              className={`px-6 py-4 text-sm font-medium border-b-2 flex items-center gap-2 ${
+                activeTab === 'email'
+                  ? 'border-indigo-500 text-indigo-600'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+              }`}
+            >
+              <Send className="w-4 h-4" />
+              Mail Gönder
+            </button>
+          </nav>
+        </div>
+
+        <div className="p-6">
+          {activeTab === 'smtp' && <SMTPSettingsTab />}
+          {activeTab === 'email' && <EmailSendTab />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SMTPSettingsTab() {
+  const queryClient = useQueryClient();
+
+  // Fetch SMTP settings
+  const { data: settings, isLoading } = useQuery({
+    queryKey: ['smtp-settings'],
+    queryFn: async () => {
+      const response = await fetch('/api/metadata/smtp-settings/');
+      if (!response.ok) throw new Error('Failed to fetch SMTP settings');
+      const data = await response.json();
+      return data[0] || data; // Handle both list and single object responses
+    }
+  });
+
+  // Update mutation
+  const updateMutation = useMutation({
+    mutationFn: async (formData: any) => {
+      const response = await fetch(`/api/metadata/smtp-settings/1/`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData)
+      });
+      if (!response.ok) throw new Error('Failed to update settings');
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['smtp-settings'] });
+      alert('SMTP ayarları kaydedildi!');
+    }
+  });
+
+  // Test connection mutation
+  const testMutation = useMutation({
+    mutationFn: async () => {
+      const response = await fetch('/api/metadata/smtp-settings/test_connection/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const data = await response.json();
+      if (data.status === 'success') {
+        alert(data.message);
+      } else {
+        alert(`Hata: ${data.message}`);
+      }
+      return data;
+    }
+  });
+
+  const [formData, setFormData] = useState({
+    smtp_host: '',
+    smtp_port: 587,
+    smtp_username: '',
+    smtp_password: '',
+    use_tls: true,
+    use_ssl: false,
+    from_email: '',
+    from_name: '',
+    is_active: true
+  });
+
+  // Update form when settings load
+  React.useEffect(() => {
+    if (settings && settings.smtp_host) {
+      setFormData({
+        smtp_host: settings.smtp_host || '',
+        smtp_port: Number(settings.smtp_port) || 587,
+        smtp_username: settings.smtp_username || '',
+        smtp_password: '',  // Don't populate password for security
+        use_tls: settings.use_tls ?? true,
+        use_ssl: settings.use_ssl ?? false,
+        from_email: settings.from_email || '',
+        from_name: settings.from_name || '',
+        is_active: settings.is_active ?? true
+      });
+    }
+  }, [settings]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateMutation.mutate(formData);
+  };
+
+  if (isLoading) return <div>Yükleniyor...</div>;
+
+  const isConfigured = settings && settings.smtp_host;
+
+  return (
+    <div className="space-y-6">
+      {/* Configuration Status */}
+      {isConfigured && (
+        <div className={`p-4 rounded-lg border-2 ${
+          settings.is_active
+            ? 'bg-green-50 border-green-200'
+            : 'bg-gray-50 border-gray-200'
+        }`}>
+          <div className="flex items-center justify-between">
+            <div>
+              <h4 className="font-semibold text-gray-900 flex items-center gap-2">
+                <CheckCircle className={`w-5 h-5 ${settings.is_active ? 'text-green-600' : 'text-gray-400'}`} />
+                SMTP Yapılandırması
+              </h4>
+              <div className="mt-2 text-sm text-gray-600 space-y-1">
+                <p><strong>Host:</strong> {settings.smtp_host}:{settings.smtp_port}</p>
+                <p><strong>Kullanıcı:</strong> {settings.smtp_username}</p>
+                <p><strong>Gönderen:</strong> {settings.from_email} {settings.from_name && `(${settings.from_name})`}</p>
+                <p><strong>Şifreleme:</strong> {settings.use_tls ? 'TLS' : settings.use_ssl ? 'SSL' : 'Yok'}</p>
+                <p><strong>Durum:</strong>
+                  <span className={`ml-2 px-2 py-1 rounded text-xs font-medium ${
+                    settings.is_active
+                      ? 'bg-green-100 text-green-800'
+                      : 'bg-gray-100 text-gray-800'
+                  }`}>
+                    {settings.is_active ? 'Aktif' : 'Pasif'}
+                  </span>
+                </p>
+              </div>
+            </div>
+            <div className="text-sm text-gray-500">
+              Son güncelleme: {new Date(settings.updated_at).toLocaleString('tr-TR')}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!isConfigured && (
+        <div className="p-4 bg-yellow-50 border-2 border-yellow-200 rounded-lg">
+          <p className="text-yellow-800 font-medium">⚠️ SMTP henüz yapılandırılmamış</p>
+          <p className="text-sm text-yellow-700 mt-1">Aşağıdaki formu doldurarak e-posta gönderimini etkinleştirin.</p>
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-6 max-w-2xl">
+      <div className="grid grid-cols-2 gap-4">
+        <div className="col-span-2">
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            SMTP Host
+          </label>
+          <input
+            type="text"
+            value={formData.smtp_host}
+            onChange={(e) => setFormData({ ...formData, smtp_host: e.target.value })}
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+            placeholder="smtp.gmail.com"
+            required
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Port
+          </label>
+          <input
+            type="number"
+            value={formData.smtp_port}
+            onChange={(e) => setFormData({ ...formData, smtp_port: parseInt(e.target.value) })}
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+            required
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Kullanıcı Adı
+          </label>
+          <input
+            type="text"
+            value={formData.smtp_username}
+            onChange={(e) => setFormData({ ...formData, smtp_username: e.target.value })}
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+            required
+          />
+        </div>
+
+        <div className="col-span-2">
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Şifre {isConfigured && <span className="text-xs text-gray-500">(değiştirmek için yeni şifre girin)</span>}
+          </label>
+          <input
+            type="password"
+            value={formData.smtp_password}
+            onChange={(e) => setFormData({ ...formData, smtp_password: e.target.value })}
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+            placeholder={isConfigured ? "Değiştirmek için yeni şifre girin" : "••••••••"}
+            required={!isConfigured}
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Gönderen E-posta
+          </label>
+          <input
+            type="email"
+            value={formData.from_email}
+            onChange={(e) => setFormData({ ...formData, from_email: e.target.value })}
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+            required
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Gönderen İsim
+          </label>
+          <input
+            type="text"
+            value={formData.from_name}
+            onChange={(e) => setFormData({ ...formData, from_name: e.target.value })}
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+          />
+        </div>
+
+        <div className="col-span-2 flex gap-6">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={formData.use_tls}
+              onChange={(e) => setFormData({ ...formData, use_tls: e.target.checked })}
+              className="w-4 h-4"
+            />
+            <span className="text-sm text-gray-700">TLS Kullan (Port 587)</span>
+          </label>
+
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={formData.use_ssl}
+              onChange={(e) => setFormData({ ...formData, use_ssl: e.target.checked })}
+              className="w-4 h-4"
+            />
+            <span className="text-sm text-gray-700">SSL Kullan (Port 465)</span>
+          </label>
+
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={formData.is_active}
+              onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
+              className="w-4 h-4"
+            />
+            <span className="text-sm text-gray-700">Aktif</span>
+          </label>
+        </div>
+      </div>
+
+      <div className="flex gap-3">
+        <button
+          type="submit"
+          disabled={updateMutation.isPending}
+          className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2"
+        >
+          <CheckCircle className="w-4 h-4" />
+          {updateMutation.isPending ? 'Kaydediliyor...' : 'Kaydet'}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => testMutation.mutate()}
+          disabled={testMutation.isPending}
+          className="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50"
+        >
+          {testMutation.isPending ? 'Test ediliyor...' : 'Bağlantıyı Test Et'}
+        </button>
+      </div>
+    </form>
+    </div>
+  );
+}
+
+function EmailSendTab() {
+  const queryClient = useQueryClient();
+  const [recipientInput, setRecipientInput] = useState('');
+  const [ccInput, setCcInput] = useState('');
+  const bodyRef = React.useRef<HTMLDivElement>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+
+  const [formData, setFormData] = useState({
+    recipients: [] as string[],
+    cc_recipients: [] as string[],
+    subject: '',
+    body: '',
+    schedule_type: 'immediate',
+    schedule_interval: 'daily',
+    schedule_time: '09:00',
+    next_send_date: '',
+  });
+
+  // Fetch email logs
+  const { data: emailLogs, isLoading: logsLoading } = useQuery({
+    queryKey: ['email-logs'],
+    queryFn: async () => {
+      const response = await fetch('/api/metadata/email-logs/');
+      if (!response.ok) throw new Error('Failed to fetch email logs');
+      return response.json();
+    },
+    refetchInterval: 10000, // Refresh every 10 seconds
+  });
+
+  // Fetch scheduled emails
+  const { data: scheduledEmails, isLoading: scheduledLoading } = useQuery({
+    queryKey: ['scheduled-emails'],
+    queryFn: async () => {
+      const response = await fetch('/api/metadata/email-templates/');
+      if (!response.ok) throw new Error('Failed to fetch scheduled emails');
+      return response.json();
+    },
+    refetchInterval: 30000, // Refresh every 30 seconds
+  });
+
+  // Delete log mutation
+  const deleteLogMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const response = await fetch(`/api/metadata/email-logs/${id}/`, {
+        method: 'DELETE',
+      });
+      if (!response.ok) throw new Error('Failed to delete log');
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['email-logs'] });
+    }
+  });
+
+  // Clear all logs mutation
+  const clearAllLogsMutation = useMutation({
+    mutationFn: async () => {
+      const response = await fetch('/api/metadata/email-logs/clear_all/', {
+        method: 'POST',
+      });
+      if (!response.ok) throw new Error('Failed to clear logs');
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['email-logs'] });
+      alert('Tüm loglar silindi!');
+    }
+  });
+
+  // Delete scheduled email mutation
+  const deleteScheduledMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const response = await fetch(`/api/metadata/email-templates/${id}/`, {
+        method: 'DELETE',
+      });
+      if (!response.ok) throw new Error('Failed to delete scheduled email');
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['scheduled-emails'] });
+      alert('Zamanlı e-posta silindi!');
+    }
+  });
+
+  // Send email mutation
+  const sendMutation = useMutation({
+    mutationFn: async (data: any) => {
+      const response = await fetch('/api/metadata/email-templates/send_email/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.message || 'Failed to send email');
+      }
+      return response.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['email-logs'] });
+      alert(data.message || 'E-posta başarıyla gönderildi!');
+      // Reset form
+      setFormData({
+        recipients: [],
+        cc_recipients: [],
+        subject: '',
+        body: '',
+        schedule_type: 'immediate',
+        schedule_interval: 'daily',
+        schedule_time: '09:00',
+        next_send_date: '',
+      });
+      setRecipientInput('');
+      setCcInput('');
+      // Clear contentEditable
+      if (bodyRef.current) {
+        bodyRef.current.innerHTML = '';
+      }
+    },
+    onError: (error: any) => {
+      alert(`Hata: ${error.message}`);
+    }
+  });
+
+  const handleAddRecipient = () => {
+    if (recipientInput.trim()) {
+      const emails = recipientInput.split(',').map(e => e.trim()).filter(e => e);
+      console.log('Eklenen emailler:', emails);
+      const newRecipients = [...formData.recipients, ...emails];
+      console.log('Tüm alıcılar:', newRecipients);
+      setFormData(prev => ({ ...prev, recipients: newRecipients }));
+      setRecipientInput('');
+    }
+  };
+
+  const handleAddCC = () => {
+    if (ccInput.trim()) {
+      const emails = ccInput.split(',').map(e => e.trim()).filter(e => e);
+      setFormData({ ...formData, cc_recipients: [...formData.cc_recipients, ...emails] });
+      setCcInput('');
+    }
+  };
+
+  const handleRemoveRecipient = (index: number) => {
+    const updated = formData.recipients.filter((_, i) => i !== index);
+    setFormData({ ...formData, recipients: updated });
+  };
+
+  const handleRemoveCC = (index: number) => {
+    const updated = formData.cc_recipients.filter((_, i) => i !== index);
+    setFormData({ ...formData, cc_recipients: updated });
+  };
+
+  const handleSendEmail = () => {
+    console.log('Gönder butonuna basıldı!');
+    console.log('formData:', formData);
+    console.log('recipients sayısı:', formData.recipients.length);
+    console.log('recipients listesi:', formData.recipients);
+
+    if (formData.recipients.length === 0) {
+      alert('En az bir alıcı eklemelisiniz!');
+      return;
+    }
+    if (!formData.subject || !formData.body) {
+      alert('Konu ve içerik alanları zorunludur!');
+      return;
+    }
+
+    if (formData.schedule_type === 'immediate') {
+      // Send immediately
+      sendMutation.mutate({
+        recipients: formData.recipients,
+        cc_recipients: formData.cc_recipients,
+        subject: formData.subject,
+        body: formData.body,
+      });
+    } else {
+      // Schedule for later - create template
+      if (!formData.next_send_date) {
+        alert('Zamanlı gönderim için ilk gönderim tarihini seçmelisiniz!');
+        return;
+      }
+
+      // Save as template with schedule
+      fetch('/api/metadata/email-templates/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: `${formData.subject} - ${new Date().toLocaleString('tr-TR')}`,
+          recipients: formData.recipients,
+          cc_recipients: formData.cc_recipients,
+          subject: formData.subject,
+          body: formData.body,
+          schedule_type: 'recurring',
+          schedule_interval: formData.schedule_interval,
+          schedule_time: formData.schedule_time,
+          next_send_date: formData.next_send_date,
+          is_active: true,
+        })
+      })
+        .then(res => res.json())
+        .then(data => {
+          alert(`Zamanlı e-posta kaydedildi! İlk gönderim: ${new Date(formData.next_send_date).toLocaleString('tr-TR')}`);
+          // Reset form
+          setFormData({
+            recipients: [],
+            cc_recipients: [],
+            subject: '',
+            body: '',
+            schedule_type: 'immediate',
+            schedule_interval: 'daily',
+            schedule_time: '09:00',
+            next_send_date: '',
+          });
+          setRecipientInput('');
+          setCcInput('');
+          if (bodyRef.current) {
+            bodyRef.current.innerHTML = '';
+          }
+          queryClient.invalidateQueries({ queryKey: ['email-logs'] });
+        })
+        .catch(error => {
+          alert(`Hata: ${error.message}`);
+        });
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Email Form */}
+        <div className="space-y-6">
+          <h3 className="text-lg font-semibold text-gray-800 flex items-center gap-2">
+            <Send className="w-5 h-5" />
+            Yeni E-posta Gönder
+          </h3>
+
+          {/* Recipients */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Alıcılar (Kime) *
+              <span className="ml-2 text-xs text-gray-500">
+                ({formData.recipients.length} alıcı eklendi)
+              </span>
+            </label>
+            <div className="flex gap-2 mb-2">
+              <input
+                type="text"
+                value={recipientInput}
+                onChange={(e) => setRecipientInput(e.target.value)}
+                onKeyPress={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddRecipient())}
+                className="flex-1 px-4 py-2 border border-gray-300 rounded-lg"
+                placeholder="email@example.com (virgülle ayırarak birden fazla ekleyebilirsiniz)"
+              />
+              <button
+                type="button"
+                onClick={handleAddRecipient}
+                className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+              >
+                Ekle
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {formData.recipients.map((email, index) => (
+                <span
+                  key={index}
+                  className="inline-flex items-center gap-1 px-3 py-1 bg-indigo-100 text-indigo-700 rounded-full text-sm"
+                >
+                  {email}
+                  <button
+                    onClick={() => handleRemoveRecipient(index)}
+                    className="hover:text-indigo-900"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* CC Recipients */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              CC (Bilgi)
+            </label>
+            <div className="flex gap-2 mb-2">
+              <input
+                type="text"
+                value={ccInput}
+                onChange={(e) => setCcInput(e.target.value)}
+                onKeyPress={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddCC())}
+                className="flex-1 px-4 py-2 border border-gray-300 rounded-lg"
+                placeholder="email@example.com"
+              />
+              <button
+                type="button"
+                onClick={handleAddCC}
+                className="px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700"
+              >
+                Ekle
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {formData.cc_recipients.map((email, index) => (
+                <span
+                  key={index}
+                  className="inline-flex items-center gap-1 px-3 py-1 bg-gray-100 text-gray-700 rounded-full text-sm"
+                >
+                  {email}
+                  <button
+                    onClick={() => handleRemoveCC(index)}
+                    className="hover:text-gray-900"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* Subject */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Konu *
+            </label>
+            <input
+              type="text"
+              value={formData.subject}
+              onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
+              className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+              placeholder="E-posta konusu"
+            />
+          </div>
+
+          {/* Body (Rich Text) */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              İçerik (HTML) *
+            </label>
+            <div
+              ref={bodyRef}
+              contentEditable
+              onInput={(e) => setFormData({ ...formData, body: e.currentTarget.innerHTML })}
+              className="w-full min-h-[200px] px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              style={{ whiteSpace: 'pre-wrap' }}
+            />
+            <p className="text-xs text-gray-500 mt-1">
+              HTML formatında yazabilirsiniz. Örnek: &lt;b&gt;Kalın&lt;/b&gt;, &lt;i&gt;İtalik&lt;/i&gt;
+            </p>
+          </div>
+
+          {/* Scheduling Options */}
+          <div className="border-t pt-4">
+            <label className="block text-sm font-medium text-gray-700 mb-3">
+              Gönderim Tipi
+            </label>
+            <div className="space-y-3">
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  checked={formData.schedule_type === 'immediate'}
+                  onChange={() => setFormData({ ...formData, schedule_type: 'immediate' })}
+                  className="w-4 h-4"
+                />
+                <span className="text-sm">Hemen Gönder (Tek Seferlik)</span>
+              </label>
+
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  checked={formData.schedule_type === 'recurring'}
+                  onChange={() => setFormData({ ...formData, schedule_type: 'recurring' })}
+                  className="w-4 h-4"
+                />
+                <span className="text-sm">Zamanlı Gönderim (Tekrarlayan)</span>
+              </label>
+
+              {formData.schedule_type === 'recurring' && (
+                <div className="ml-6 space-y-3 bg-gray-50 p-4 rounded-lg">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Gönderim Sıklığı
+                    </label>
+                    <select
+                      value={formData.schedule_interval}
+                      onChange={(e) => setFormData({ ...formData, schedule_interval: e.target.value })}
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                    >
+                      <option value="hourly">Her Saat</option>
+                      <option value="daily">Her Gün</option>
+                      <option value="weekly">Her Hafta</option>
+                      <option value="monthly">Her Ay</option>
+                    </select>
+                  </div>
+
+                  {formData.schedule_interval !== 'hourly' && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        Gönderim Saati
+                      </label>
+                      <input
+                        type="time"
+                        value={formData.schedule_time}
+                        onChange={(e) => setFormData({ ...formData, schedule_time: e.target.value })}
+                        className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      İlk Gönderim Tarihi
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={formData.next_send_date}
+                      onChange={(e) => setFormData({ ...formData, next_send_date: e.target.value })}
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Send Button */}
+          <div className="flex gap-3">
+            <button
+              onClick={handleSendEmail}
+              disabled={sendMutation.isPending}
+              className={`px-6 py-3 text-white rounded-lg disabled:opacity-50 flex items-center gap-2 ${
+                formData.schedule_type === 'immediate'
+                  ? 'bg-green-600 hover:bg-green-700'
+                  : 'bg-blue-600 hover:bg-blue-700'
+              }`}
+            >
+              <Send className="w-4 h-4" />
+              {sendMutation.isPending
+                ? 'İşleniyor...'
+                : formData.schedule_type === 'immediate'
+                ? 'Hemen Gönder'
+                : 'Zamanla ve Kaydet'}
+            </button>
+          </div>
+        </div>
+
+        {/* Email Logs */}
+        <div>
+          <h3 className="text-lg font-semibold text-gray-800 mb-4">
+            Gönderim Geçmişi
+          </h3>
+          <div className="space-y-3 max-h-[600px] overflow-y-auto">
+            {logsLoading && <p className="text-gray-500">Yükleniyor...</p>}
+            {emailLogs && emailLogs.length === 0 && (
+              <p className="text-gray-500 italic">Henüz e-posta gönderilmemiş</p>
+            )}
+            {emailLogs && emailLogs.map((log: any) => (
+              <div
+                key={log.id}
+                className={`p-4 rounded-lg border-2 ${
+                  log.status === 'success'
+                    ? 'bg-green-50 border-green-200'
+                    : log.status === 'failed'
+                    ? 'bg-red-50 border-red-200'
+                    : 'bg-yellow-50 border-yellow-200'
+                }`}
+              >
+                <div className="flex items-start justify-between">
+                  <div className="flex-1">
+                    <h4 className="font-semibold text-gray-900">{log.subject}</h4>
+                    <p className="text-sm text-gray-600 mt-1">
+                      <strong>Alıcı:</strong> {log.recipients.join(', ')}
+                    </p>
+                    {log.cc_recipients && log.cc_recipients.length > 0 && (
+                      <p className="text-sm text-gray-600">
+                        <strong>CC:</strong> {log.cc_recipients.join(', ')}
+                      </p>
+                    )}
+                    <p className="text-xs text-gray-500 mt-2">
+                      {new Date(log.sent_at).toLocaleString('tr-TR')}
+                    </p>
+                    {log.error_message && (
+                      <p className="text-sm text-red-600 mt-2">
+                        <strong>Hata:</strong> {log.error_message}
+                      </p>
+                    )}
+                  </div>
+                  <span className={`px-3 py-1 rounded-full text-xs font-medium ${
+                    log.status === 'success'
+                      ? 'bg-green-100 text-green-800'
+                      : log.status === 'failed'
+                      ? 'bg-red-100 text-red-800'
+                      : 'bg-yellow-100 text-yellow-800'
+                  }`}>
+                    {log.status === 'success' ? 'Başarılı' : log.status === 'failed' ? 'Başarısız' : 'Bekliyor'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

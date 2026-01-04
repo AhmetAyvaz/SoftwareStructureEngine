@@ -1,0 +1,1103 @@
+"""
+Serializers for Metadata Engine
+"""
+from rest_framework import serializers
+from .models import (
+    TableMetadata, ColumnMetadata, ButtonMetadata, DialogMetadata, PermissionMetadata,
+    ActionMapping, CalculationRule, ConditionalRule, ActionLog, ErrorLog, Integration, AppCustomization,
+    FieldMetadata, SharedTableGroup, ColumnOverride, ReportMetadata, ReportJoin, ReportParameter,
+    SMTPSettings, EmailTemplate, EmailLog, IntegrationConfig, IntegrationRule, IntegrationLog,
+    DialogRecordMatch
+)
+
+
+class ColumnMetadataSerializer(serializers.ModelSerializer):
+    """Serializer for column metadata"""
+
+    class Meta:
+        model = ColumnMetadata
+        fields = [
+            'id',
+            'table',  # ← Eksik olan alan
+            'ui_id',
+            'column_name',
+            'display_name',
+            'data_type',
+            'input_type',
+            'is_visible_in_table',
+            'is_visible_in_form',
+            'is_sortable',
+            'is_filterable',
+            'is_required',
+            'is_unique',
+            'max_length',
+            'min_value',
+            'max_value',
+            'validation_regex',
+            'options',
+            'options_source',
+            'order',
+            'default_value',
+            # Integration fields
+            'data_source',
+            'integration_id',
+            'input_field_id',
+            'source_function',
+            'field_mapping',
+            'refresh_interval',
+            # Dropdown/Status fields
+            'is_dropdown',
+            'dropdown_options',
+            'is_status_column',
+            'status_options',
+            # Auto Timestamp fields
+            'timestamp_format',
+            'auto_timestamp_on_button',
+            'auto_timestamp_button',
+        ]
+
+
+class FieldMetadataListSerializer(serializers.ModelSerializer):
+    """Simplified serializer for listing fields"""
+    table_name = serializers.CharField(source='table.table_name', read_only=True, allow_null=True)
+    table_display_name = serializers.CharField(source='table.display_name', read_only=True, allow_null=True)
+    dialog_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = FieldMetadata
+        fields = [
+            'id',
+            'field_name',
+            'display_name',
+            'field_type',
+            'table',
+            'table_name',
+            'table_display_name',
+            'target_column',
+            'dialog_count',
+            'is_required',
+            'is_active',
+            'options',
+            'placeholder',
+            'default_value',
+        ]
+
+    def get_dialog_count(self, obj):
+        """Get count of dialogs using this field"""
+        return obj.dialogs.count()
+
+
+class FieldMetadataSerializer(serializers.ModelSerializer):
+    """Serializer for reusable input field metadata"""
+    table_name = serializers.CharField(source='table.table_name', read_only=True, allow_null=True)
+    table_display_name = serializers.CharField(source='table.display_name', read_only=True, allow_null=True)
+    actual_db_table = serializers.SerializerMethodField()
+    is_shared = serializers.SerializerMethodField()
+    dialog_names = serializers.SerializerMethodField()
+    dialog_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = FieldMetadata
+        fields = [
+            'id',
+            'field_name',
+            'integration_id',
+            'display_name',
+            'description',
+            'field_type',
+            # Relationships
+            'table',
+            'table_name',
+            'table_display_name',
+            'actual_db_table',
+            'is_shared',
+            'target_column',
+            'dialogs',
+            'dialog_names',
+            'dialog_count',
+            # Validation
+            'is_required',
+            'validation_regex',
+            'default_value',
+            'min_length',
+            'max_length',
+            'min_value',
+            'max_value',
+            # UI
+            'placeholder',
+            'help_text',
+            'input_width',
+            'order',
+            'options',
+            # PDF Configuration
+            'pdf_storage_path',
+            'pdf_filename_fields',
+            # Metadata
+            'is_active',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'integration_id', 'created_at', 'updated_at']
+
+    def get_actual_db_table(self, obj):
+        """Return the actual database table name (shared or own)"""
+        if obj.table:
+            if obj.table.shared_table_group:
+                return obj.table.shared_table_group.shared_db_table_name
+            return obj.table.table_name
+        return None
+
+    def get_is_shared(self, obj):
+        """Check if this field's table is part of a shared group"""
+        if obj.table:
+            return obj.table.shared_table_group is not None
+        return False
+
+    def get_dialog_names(self, obj):
+        """Get list of dialog names that use this field"""
+        return [dialog.dialog_name for dialog in obj.dialogs.all()]
+
+    def get_dialog_count(self, obj):
+        """Get count of dialogs using this field"""
+        return obj.dialogs.count()
+
+
+class ButtonMetadataSerializer(serializers.ModelSerializer):
+    """Serializer for button metadata"""
+
+    class Meta:
+        model = ButtonMetadata
+        fields = [
+            'id',
+            'table',
+            'data_table',
+            'ui_id',
+            'integration_id',
+            'button_name',
+            'display_text',
+            'button_type',
+            'button_style',
+            'icon',
+            'display_mode',
+            'function_name',
+            'show_condition',
+            'requires_confirmation',
+            'confirmation_message',
+            'order',
+            'opens_dialog',
+            'dialog_id',
+            'dialog_title',
+            'dialog_columns',
+            'dialog_config',
+            # Button action type fields
+            'button_action_type',  # DEPRECATED
+            'button_action_types',  # NEW: Multiple actions support
+            'status_direction',  # DEPRECATED
+            'target_status',  # NEW: Target status value
+            'target_column',  # DEPRECATED
+            'status_target_column',  # NEW: For change_status
+            'dropdown_target_column',  # NEW: For confirm_dropdown
+            'droplist_lock_mode',
+            'pdf_field_name',  # NEW: For open_pdf action
+            'pdf_column_name',
+            'pdf_folder_path',
+            'visibility_rules',
+            # Auto timestamp trigger fields
+            'auto_trigger_timestamp',
+            'auto_trigger_column',
+            'auto_trigger_format',
+            # Delete operation fields
+            'delete_mode',
+            'snapshot_target_table',
+            'snapshot_columns'
+        ]
+
+
+class PermissionMetadataSerializer(serializers.ModelSerializer):
+    """Serializer for permission metadata"""
+
+    class Meta:
+        model = PermissionMetadata
+        fields = [
+            'id',
+            'permission_type',
+            'button',
+            'is_granted'
+        ]
+
+
+class TableFieldListSerializer(serializers.ModelSerializer):
+    """Simplified serializer for tables used as dialog fields"""
+    column_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TableMetadata
+        fields = ['id', 'table_name', 'display_name', 'description', 'icon', 'display_location', 'column_count']
+
+    def get_column_count(self, obj):
+        return obj.columns.count() if hasattr(obj, 'columns') else 0
+
+
+class DialogMetadataSerializer(serializers.ModelSerializer):
+    """Serializer for dialog metadata"""
+    linked_table_name = serializers.CharField(source='linked_table.table_name', read_only=True, allow_null=True)
+    table_display_name = serializers.SerializerMethodField()
+    table_actual_db_table = serializers.SerializerMethodField()
+    table_is_shared = serializers.SerializerMethodField()
+    table_is_parent = serializers.SerializerMethodField()
+    table_is_child = serializers.SerializerMethodField()
+    dialog_fields = FieldMetadataListSerializer(many=True, read_only=True, source='dialog_fields.all')
+    field_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        write_only=True,
+        required=False,
+        help_text="List of FieldMetadata IDs to associate with this dialog"
+    )
+    table_fields = TableFieldListSerializer(many=True, read_only=True, source='table_fields.all')
+    table_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        write_only=True,
+        required=False,
+        help_text="List of TableMetadata IDs to associate with this dialog as fields"
+    )
+
+    class Meta:
+        model = DialogMetadata
+        fields = [
+            'id',
+            'dialog_name',
+            'integration_id',
+            'table',
+            'own_table_name',
+            'table_display_name',
+            'table_actual_db_table',
+            'table_is_shared',
+            'table_is_parent',
+            'table_is_child',
+            'linked_table',
+            'linked_table_name',
+            'title',
+            'description',
+            'dialog_type',
+            'width',
+            'height',
+            'fields',
+            'actions',
+            'closable',
+            'close_on_backdrop',
+            'show_close_button',
+            'submit_function',
+            'validation_rules',
+            'custom_class',
+            'is_active',
+            'is_row_detail_dialog',
+            'dialog_fields',  # Read-only: list of FieldMetadata
+            'field_ids',  # Write-only: for updating field associations
+            'table_fields',  # Read-only: list of TableMetadata used as fields
+            'table_ids',  # Write-only: for updating table field associations
+            'created_at',
+            'updated_at'
+        ]
+        read_only_fields = ['created_at', 'updated_at']
+
+    def get_table_display_name(self, obj):
+        """Get the display name of the associated table"""
+        if obj.table:
+            return obj.table.display_name
+        return None
+
+    def get_table_actual_db_table(self, obj):
+        """Get the actual database table name (shared or own)"""
+        if obj.table:
+            if obj.table.shared_table_group:
+                return obj.table.shared_table_group.shared_db_table_name
+            return obj.table.table_name
+        return None
+
+    def get_table_is_shared(self, obj):
+        """Check if the dialog's table is part of a shared group"""
+        if obj.table:
+            return obj.table.shared_table_group is not None
+        return False
+
+    def get_table_is_parent(self, obj):
+        """Check if the dialog's associated table is a parent table"""
+        # Check table field first
+        if obj.table:
+            return obj.table.is_parent
+        # Check linked_table field
+        if obj.linked_table:
+            return obj.linked_table.is_parent
+        return False
+
+    def get_table_is_child(self, obj):
+        """Check if the dialog's associated table is a child table"""
+        # Check table field first
+        if obj.table:
+            return obj.table.is_child
+        # Check linked_table field
+        if obj.linked_table:
+            return obj.linked_table.is_child
+        return False
+
+    def create(self, validated_data):
+        """Handle field_ids and table_ids during creation"""
+        field_ids = validated_data.pop('field_ids', [])
+        table_ids = validated_data.pop('table_ids', [])
+        dialog = DialogMetadata.objects.create(**validated_data)
+
+        # Associate form fields
+        if field_ids:
+            dialog.dialog_fields.set(field_ids)
+
+        # Associate table fields
+        if table_ids:
+            from apps.metadata.models import TableMetadata
+            tables = TableMetadata.objects.filter(id__in=table_ids)
+            for table in tables:
+                table.dialog_fields_tables.add(dialog)
+
+        return dialog
+
+    def update(self, instance, validated_data):
+        """Handle field_ids and table_ids during update"""
+        field_ids = validated_data.pop('field_ids', None)
+        table_ids = validated_data.pop('table_ids', None)
+
+        # Update basic fields
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+
+        # Update form field associations if provided
+        if field_ids is not None:
+            instance.dialog_fields.set(field_ids)
+
+        # Update table field associations if provided
+        if table_ids is not None:
+            from apps.metadata.models import TableMetadata
+            # Clear existing associations
+            instance.table_fields.clear()
+            # Add new associations
+            if table_ids:
+                tables = TableMetadata.objects.filter(id__in=table_ids)
+                for table in tables:
+                    table.dialog_fields_tables.add(instance)
+
+        return instance
+
+
+class TableMetadataSerializer(serializers.ModelSerializer):
+    """Complete serializer for table metadata with nested data"""
+    columns = ColumnMetadataSerializer(many=True, read_only=True)
+    buttons = ButtonMetadataSerializer(many=True, read_only=True)
+    dialogs = DialogMetadataSerializer(many=True, read_only=True)
+    permissions = PermissionMetadataSerializer(many=True, read_only=True)
+    actual_db_table = serializers.SerializerMethodField()
+    is_shared = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TableMetadata
+        fields = [
+            'id',
+            'table_name',
+            'integration_id',
+            'display_name',
+            'description',
+            'database_alias',
+            'icon',
+            'default_page_size',
+            'allow_export_pdf',
+            'allow_export_excel',
+            'display_location',
+            'default_sort_column',
+            'default_sort_order',
+            'is_parent',
+            'is_child',
+            'parent_table',
+            'parent_visibility',
+            'actual_db_table',
+            'is_shared',
+            'columns',
+            'buttons',
+            'dialogs',
+            'permissions',
+            'created_at',
+            'updated_at'
+        ]
+        read_only_fields = ['created_at', 'updated_at']
+
+    def get_actual_db_table(self, obj):
+        """Return the actual database table name (parent or own)"""
+        if obj.is_child and obj.parent_table:
+            return obj.parent_table.table_name
+        return obj.table_name
+
+    def get_is_shared(self, obj):
+        """Check if this table is a child (uses parent's table)"""
+        return obj.is_child and obj.parent_table is not None
+
+
+class TableMetadataListSerializer(serializers.ModelSerializer):
+    """Simplified serializer for listing tables"""
+    column_count = serializers.SerializerMethodField()
+    columns = serializers.SerializerMethodField()
+    actual_db_table = serializers.SerializerMethodField()
+    is_shared = serializers.SerializerMethodField()
+    shared_table_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TableMetadata
+        fields = [
+            'id',
+            'table_name',
+            'integration_id',
+            'display_name',
+            'description',
+            'icon',
+            'database_alias',
+            'display_location',
+            'column_count',
+            'columns',
+            'default_sort_column',
+            'default_sort_order',
+            'is_parent',
+            'is_child',
+            'parent_table',
+            'parent_visibility',
+            'actual_db_table',
+            'is_shared',
+            'shared_table_count'
+        ]
+
+    def get_column_count(self, obj):
+        return obj.columns.count() if hasattr(obj, 'columns') else 0
+
+    def get_actual_db_table(self, obj):
+        """Return the actual database table name (parent or own)"""
+        if obj.is_child and obj.parent_table:
+            return obj.parent_table.table_name
+        return obj.table_name
+
+    def get_is_shared(self, obj):
+        """Check if this table is a child (uses parent's table)"""
+        return obj.is_child and obj.parent_table is not None
+
+    def get_shared_table_count(self, obj):
+        """Get count of tables in the shared group"""
+        if obj.shared_table_group:
+            return obj.shared_table_group.tables.count()
+        return 0
+
+    def get_columns(self, obj):
+        """Get simplified column list for wizard"""
+        return [
+            {
+                'id': col.id,
+                'column_name': col.column_name,
+                'display_name': col.display_name,
+                'data_type': col.data_type,
+                'input_type': col.input_type,
+            }
+            for col in obj.columns.all()
+        ]
+
+
+class ActionMappingSerializer(serializers.ModelSerializer):
+    """Serializer for action mappings"""
+
+    class Meta:
+        model = ActionMapping
+        fields = [
+            'id',
+            'source_id',
+            'source_event',
+            'target_id',
+            'action_type',
+            'action_config',
+            'condition',
+            'order',
+            'debounce_ms',
+            'is_active',
+            'created_at',
+            'updated_at'
+        ]
+        read_only_fields = ['created_at', 'updated_at']
+
+
+class CalculationRuleSerializer(serializers.ModelSerializer):
+    """Serializer for calculation rules"""
+
+    class Meta:
+        model = CalculationRule
+        fields = [
+            'id',
+            'rule_name',
+            'target_id',
+            'operands',
+            'operator',
+            'expression',
+            'decimal_places',
+            'auto_calculate',
+            'is_active',
+            'created_at',
+            'updated_at'
+        ]
+        read_only_fields = ['created_at', 'updated_at']
+
+
+class ConditionalRuleSerializer(serializers.ModelSerializer):
+    """Serializer for conditional rules"""
+
+    then_action = ActionMappingSerializer(source='then_action_mapping', read_only=True)
+    else_action = ActionMappingSerializer(source='else_action_mapping', read_only=True)
+
+    class Meta:
+        model = ConditionalRule
+        fields = [
+            'id',
+            'rule_name',
+            'condition_id',
+            'condition_type',
+            'condition_value',
+            'custom_condition',
+            'then_action_mapping',
+            'else_action_mapping',
+            'then_action',
+            'else_action',
+            'then_action_config',
+            'else_action_config',
+            'is_active',
+            'created_at',
+            'updated_at'
+        ]
+        read_only_fields = ['created_at', 'updated_at']
+
+
+class ActionLogSerializer(serializers.ModelSerializer):
+    """Serializer for action logs"""
+
+    username = serializers.CharField(source='user.username', read_only=True)
+
+    class Meta:
+        model = ActionLog
+        fields = [
+            'id',
+            'user',
+            'username',
+            'source_id',
+            'target_id',
+            'action_type',
+            'action_mapping',
+            'input_data',
+            'output_data',
+            'execution_time_ms',
+            'success',
+            'created_at'
+        ]
+        read_only_fields = ['created_at']
+
+
+class ErrorLogSerializer(serializers.ModelSerializer):
+    """Serializer for error logs"""
+
+    username = serializers.CharField(source='user.username', read_only=True)
+    resolved_by_username = serializers.CharField(source='resolved_by.username', read_only=True)
+
+    class Meta:
+        model = ErrorLog
+        fields = [
+            'id',
+            'user',
+            'username',
+            'severity',
+            'page_id',
+            'action_id',
+            'source_id',
+            'error_message',
+            'error_type',
+            'stack_trace',
+            'request_data',
+            'is_resolved',
+            'resolved_by',
+            'resolved_by_username',
+            'resolved_at',
+            'notes',
+            'created_at'
+        ]
+        read_only_fields = ['created_at']
+
+
+class ErrorLogUserSerializer(serializers.ModelSerializer):
+    """Simplified error log serializer for end users (no stack trace)"""
+
+    class Meta:
+        model = ErrorLog
+        fields = [
+            'id',
+            'severity',
+            'error_message',
+            'created_at'
+        ]
+        read_only_fields = ['created_at']
+
+
+class IntegrationSerializer(serializers.ModelSerializer):
+    """Serializer for integrations with enriched data"""
+
+    target_name = serializers.SerializerMethodField()
+    target_id = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Integration
+        fields = [
+            'id',
+            'name',
+            'target_type',
+            'target_table',
+            'target_dialog',
+            'target_id',
+            'target_name',
+            'column_field_name',
+            'method',
+            'function_name',
+            'json_data',
+            'key_path',
+            'trigger',
+            'trigger_field',
+            'refresh_interval',
+            'use_row_context',
+            'context_id_field',
+            'overwrite_existing',
+            'cache_duration',
+            'on_error',
+            'error_default_value',
+            'retry_count',
+            'is_active',
+            'last_execution',
+            'last_error',
+            'execution_count',
+            'error_count',
+            'created_at',
+            'updated_at'
+        ]
+        read_only_fields = ['created_at', 'updated_at', 'last_execution', 'execution_count', 'error_count']
+        extra_kwargs = {
+            'trigger_field': {'required': False, 'allow_null': True, 'allow_blank': True},
+            'refresh_interval': {'required': False, 'allow_null': True},
+            'function_name': {'required': False, 'allow_null': True, 'allow_blank': True},
+            'json_data': {'required': False, 'allow_null': True},
+            'key_path': {'required': False, 'allow_null': True, 'allow_blank': True},
+        }
+
+    def get_target_name(self, obj):
+        """Get the display name of the target (table or dialog)"""
+        if obj.target_type == 'table' and obj.target_table:
+            return obj.target_table.display_name
+        elif obj.target_type == 'dialog' and obj.target_dialog:
+            return obj.target_dialog.dialog_name
+        return None
+
+    def get_target_id(self, obj):
+        """Get the ID of the target (table or dialog)"""
+        if obj.target_type == 'table' and obj.target_table:
+            return obj.target_table.id
+        elif obj.target_type == 'dialog' and obj.target_dialog:
+            return obj.target_dialog.id
+        return None
+
+
+class AppCustomizationSerializer(serializers.ModelSerializer):
+    """Serializer for app customization settings"""
+    class Meta:
+        model = AppCustomization
+        fields = ['id', 'app_name', 'app_subtitle', 'version_text', 'footer_text', 'updated_at']
+        read_only_fields = ['id', 'updated_at']
+
+
+class SharedTableGroupSerializer(serializers.ModelSerializer):
+    """Serializer for shared table groups"""
+    table_count = serializers.SerializerMethodField()
+    tables = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SharedTableGroup
+        fields = [
+            'id',
+            'group_name',
+            'shared_db_table_name',
+            'database_alias',
+            'description',
+            'table_count',
+            'tables',
+            'created_at',
+            'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def get_table_count(self, obj):
+        """Get number of tables in this group"""
+        return obj.tables.count()
+
+    def get_tables(self, obj):
+        """Get list of tables in this group"""
+        return [
+            {
+                'id': table.id,
+                'table_name': table.table_name,
+                'display_name': table.display_name
+            }
+            for table in obj.tables.all()
+        ]
+
+
+class ColumnOverrideSerializer(serializers.ModelSerializer):
+    """Serializer for column overrides"""
+    column_name = serializers.CharField(source='column.column_name', read_only=True)
+    column_display_name = serializers.CharField(source='column.display_name', read_only=True)
+    table_name = serializers.CharField(source='table.table_name', read_only=True)
+
+    class Meta:
+        model = ColumnOverride
+        fields = [
+            'id',
+            'table',
+            'column',
+            'column_name',
+            'column_display_name',
+            'table_name',
+            'is_visible_in_table',
+            'is_visible_in_form',
+            'is_editable',
+            'dropdown_locked',
+            'status_filter_conditions',
+            'display_name_override',
+            'created_at',
+            'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at', 'column_name', 'column_display_name', 'table_name']
+
+
+# ==================== REPORT SERIALIZERS ====================
+
+class ReportJoinSerializer(serializers.ModelSerializer):
+    """Serializer for report JOINs"""
+    join_table_name = serializers.CharField(source='join_table.table_name', read_only=True)
+    join_table_display_name = serializers.CharField(source='join_table.display_name', read_only=True)
+
+    class Meta:
+        model = ReportJoin
+        fields = [
+            'id',
+            'report',
+            'join_table',
+            'join_table_name',
+            'join_table_display_name',
+            'join_type',
+            'base_column',
+            'join_column',
+            'order',
+            'created_at'
+        ]
+        read_only_fields = ['id', 'created_at']
+
+
+class ReportParameterSerializer(serializers.ModelSerializer):
+    """Serializer for report parameters/filters"""
+
+    class Meta:
+        model = ReportParameter
+        fields = [
+            'id',
+            'report',
+            'parameter_name',
+            'display_name',
+            'parameter_type',
+            'target_column',
+            'operator',
+            'default_value',
+            'dropdown_options',
+            'is_required',
+            'order',
+            'created_at'
+        ]
+        read_only_fields = ['id', 'created_at']
+
+
+class ReportMetadataSerializer(serializers.ModelSerializer):
+    """Serializer for report metadata with nested JOINs and parameters"""
+    base_table_name = serializers.CharField(source='base_table.table_name', read_only=True)
+    base_table_display_name = serializers.CharField(source='base_table.display_name', read_only=True)
+    joins = ReportJoinSerializer(many=True, read_only=True)
+    parameters = ReportParameterSerializer(many=True, read_only=True)
+    created_by_username = serializers.CharField(source='created_by.username', read_only=True)
+
+    class Meta:
+        model = ReportMetadata
+        fields = [
+            'id',
+            'name',
+            'description',
+            'base_table',
+            'base_table_name',
+            'base_table_display_name',
+            'selected_columns',
+            'x_axis_column',
+            'y_axis_columns',
+            'display_mode',
+            'chart_type',
+            'order_direction',
+            'created_by',
+            'created_by_username',
+            'is_active',
+            'show_on_dashboard',
+            'execution_count',
+            'last_executed_at',
+            'created_at',
+            'updated_at',
+            'joins',
+            'parameters'
+        ]
+        read_only_fields = ['id', 'created_by', 'execution_count', 'last_executed_at', 'created_at', 'updated_at']
+
+
+class ReportMetadataListSerializer(serializers.ModelSerializer):
+    """Simplified serializer for listing reports"""
+    base_table_display_name = serializers.CharField(source='base_table.display_name', read_only=True)
+    created_by_username = serializers.CharField(source='created_by.username', read_only=True)
+    join_count = serializers.SerializerMethodField()
+    parameter_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ReportMetadata
+        fields = [
+            'id',
+            'name',
+            'description',
+            'base_table_display_name',
+            'display_mode',
+            'chart_type',
+            'created_by_username',
+            'is_active',
+            'show_on_dashboard',
+            'execution_count',
+            'last_executed_at',
+            'created_at',
+            'join_count',
+            'parameter_count'
+        ]
+
+    def get_join_count(self, obj):
+        """Get number of JOINs"""
+        return obj.joins.count()
+
+    def get_parameter_count(self, obj):
+        """Get number of parameters"""
+        return obj.parameters.count()
+
+
+
+
+
+class SMTPSettingsSerializer(serializers.ModelSerializer):
+    """Serializer for SMTP settings"""
+
+    class Meta:
+        model = SMTPSettings
+        fields = [
+            "id",
+            "smtp_host",
+            "smtp_port",
+            "smtp_username",
+            "smtp_password",
+            "use_tls",
+            "use_ssl",
+            "from_email",
+            "from_name",
+            "is_active",
+            "created_at",
+            "updated_at"
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+        extra_kwargs = {
+            "smtp_password": {"write_only": True}  # Don't expose password in responses
+        }
+
+    def validate(self, data):
+        """Clean input data to remove non-ASCII characters and extra whitespace"""
+        # Clean string fields
+        if 'smtp_host' in data:
+            data['smtp_host'] = data['smtp_host'].strip().encode('ascii', 'ignore').decode('ascii')
+        if 'smtp_username' in data:
+            data['smtp_username'] = data['smtp_username'].strip().encode('ascii', 'ignore').decode('ascii')
+        if 'smtp_password' in data:
+            data['smtp_password'] = data['smtp_password'].strip()
+        if 'from_email' in data:
+            data['from_email'] = data['from_email'].strip()
+        if 'from_name' in data:
+            data['from_name'] = data['from_name'].strip()
+        return data
+
+
+class EmailTemplateSerializer(serializers.ModelSerializer):
+    """Serializer for email templates"""
+
+    class Meta:
+        model = EmailTemplate
+        fields = [
+            "id",
+            "name",
+            "recipients",
+            "cc_recipients",
+            "subject",
+            "body",
+            "attachments",
+            "schedule_type",
+            "schedule_interval",
+            "schedule_time",
+            "next_send_date",
+            "is_active",
+            "created_at",
+            "updated_at"
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+
+class EmailLogSerializer(serializers.ModelSerializer):
+    """Serializer for email logs"""
+    template_name = serializers.CharField(source='template.name', read_only=True, allow_null=True)
+
+    class Meta:
+        model = EmailLog
+        fields = [
+            "id",
+            "template",
+            "template_name",
+            "recipients",
+            "cc_recipients",
+            "subject",
+            "body",
+            "attachments",
+            "status",
+            "error_message",
+            "sent_at"
+        ]
+        read_only_fields = ["id", "sent_at"]
+
+
+class IntegrationRuleSerializer(serializers.ModelSerializer):
+    """Serializer for integration rules"""
+
+    class Meta:
+        model = IntegrationRule
+        fields = [
+            "id",
+            "integration",
+            "rule_type",
+            "group_id",
+            "group_operator",
+            "source_field",
+            "target_field",
+            "operator",
+            "compare_value",
+            "weight",
+            "is_required",
+            "apply_transformations",
+            "order"
+        ]
+        read_only_fields = ["id"]
+
+
+class IntegrationConfigSerializer(serializers.ModelSerializer):
+    """Serializer for integration configurations"""
+    rules = IntegrationRuleSerializer(many=True, read_only=True)
+    webhook_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = IntegrationConfig
+        fields = [
+            "id",
+            "name",
+            "description",
+            "webhook_token",
+            "webhook_url",
+            "target_table",
+            "target_model",
+            "is_active",
+            "field_mapping",
+            "field_transformations",
+            "matching_strategy",
+            "on_no_match",
+            "on_multiple_matches",
+            "time_tolerance_minutes",
+            "total_calls",
+            "successful_calls",
+            "failed_calls",
+            "last_call_at",
+            "created_at",
+            "updated_at",
+            "rules"
+        ]
+        read_only_fields = ["id", "webhook_token", "total_calls", "successful_calls", "failed_calls", "last_call_at", "created_at", "updated_at"]
+
+    def get_webhook_url(self, obj):
+        """Generate full webhook URL"""
+        request = self.context.get('request')
+        return obj.generate_webhook_url(request)
+
+    def create(self, validated_data):
+        """Auto-generate webhook token on create"""
+        import uuid
+        validated_data['webhook_token'] = str(uuid.uuid4())
+        return super().create(validated_data)
+
+
+class IntegrationLogSerializer(serializers.ModelSerializer):
+    """Serializer for integration logs"""
+    integration_name = serializers.CharField(source='integration.name', read_only=True)
+
+    class Meta:
+        model = IntegrationLog
+        fields = [
+            "id",
+            "integration",
+            "integration_name",
+            "payload",
+            "status",
+            "matched_records",
+            "updated_records",
+            "match_score",
+            "error_message",
+            "processing_time_ms",
+            "source_ip",
+            "user_agent",
+            "created_at"
+        ]
+        read_only_fields = ["id", "created_at"]
+
+
+class DialogRecordMatchSerializer(serializers.ModelSerializer):
+    """Serializer for dialog record matches"""
+    dialog_name = serializers.CharField(source='dialog.title', read_only=True)
+
+    class Meta:
+        model = DialogRecordMatch
+        fields = [
+            'id',
+            'dialog',
+            'dialog_name',
+            'source_table_name',
+            'source_record_id',
+            'target_table_name',
+            'target_record_id',
+            'match_score',
+            'match_criteria',
+            'matched_fields',
+            'status',
+            'is_primary',
+            'matched_at',
+            'matched_by',
+            'is_valid',
+        ]
+        read_only_fields = ['id', 'matched_at', 'dialog_name']
+

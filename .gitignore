@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Django
+*.log
+db.sqlite3
+db.sqlite3-journal
+/backend/media
+/backend/staticfiles
+/backend/.env
+
+# Virtual Environment
+venv/
+env/
+ENV/
+.venv
+
+# React / Node
+/frontend/node_modules
+/frontend/dist
+/frontend/.vite
+/frontend/npm-debug.log*
+/frontend/yarn-debug.log*
+/frontend/yarn-error.log*
+/frontend/pnpm-debug.log*
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# PDFs
+/pdfs/*
+!/pdfs/.gitkeep

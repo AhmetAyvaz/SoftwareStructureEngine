@@ -1,0 +1,3499 @@
+"""
+Metadata Engine Models
+Defines the schema, UI configuration, and permissions for dynamic tables
+"""
+from django.db import models
+from django.contrib.auth.models import User
+from django.utils.translation import gettext_lazy as _
+
+
+class TableMetadata(models.Model):
+    """
+    Defines metadata for a dynamic table.
+    Each table has columns, buttons, and access permissions.
+    """
+    table_name = models.CharField(
+        max_length=100,
+        unique=True,
+        db_index=True,
+        verbose_name=_("Table Name"),
+        help_text=_("Database table name")
+    )
+
+    integration_id = models.CharField(
+        max_length=200,
+        unique=True,
+        blank=True,
+        null=True,
+        db_index=True,
+        verbose_name=_("Integration ID"),
+        help_text=_("Unique ID for integration mapping (auto-generated: TBL_{table_name})")
+    )
+
+    display_name = models.CharField(
+        max_length=200,
+        verbose_name=_("Display Name"),
+        help_text=_("User-friendly name shown in UI")
+    )
+
+    description = models.TextField(
+        blank=True,
+        verbose_name=_("Description")
+    )
+
+    # Database Configuration
+    database_alias = models.CharField(
+        max_length=50,
+        default='default',
+        verbose_name=_("Database Alias"),
+        help_text=_("Which database to query (company_code or 'default')")
+    )
+
+    # UI Configuration
+    icon = models.CharField(
+        max_length=50,
+        blank=True,
+        verbose_name=_("Icon"),
+        help_text=_("Icon name for sidebar/menu")
+    )
+
+    default_page_size = models.IntegerField(
+        default=25,
+        verbose_name=_("Default Page Size")
+    )
+
+    allow_export_pdf = models.BooleanField(
+        default=True,
+        verbose_name=_("Allow PDF Export")
+    )
+
+    allow_export_excel = models.BooleanField(
+        default=True,
+        verbose_name=_("Allow Excel Export")
+    )
+
+    # Display Location - Where this table appears
+    display_location = models.CharField(
+        max_length=20,
+        choices=[
+            ('page', 'Sidebar Page'),
+            ('dialog_only', 'Dialog Only (Not in Sidebar)'),
+        ],
+        default='page',
+        verbose_name=_("Display Location"),
+        help_text=_("Where this table should appear: in sidebar or only for dialogs")
+    )
+
+    # Shared Table Configuration (DEPRECATED - Use parent/child instead)
+    shared_table_group = models.ForeignKey(
+        'SharedTableGroup',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='tables',
+        verbose_name=_("Shared Table Group"),
+        help_text=_("DEPRECATED: Use parent_table instead")
+    )
+
+    # Parent/Child Table Configuration (NEW)
+    is_parent = models.BooleanField(
+        default=False,
+        verbose_name=_("Is Parent Table"),
+        help_text=_("Parent tables have their own columns and can have child tables")
+    )
+
+    is_child = models.BooleanField(
+        default=False,
+        verbose_name=_("Is Child Table"),
+        help_text=_("Child tables inherit columns from their parent table")
+    )
+
+    parent_table = models.ForeignKey(
+        'self',
+        on_delete=models.CASCADE,  # Cascade delete: Delete children when parent is deleted
+        null=True,
+        blank=True,
+        related_name='children',
+        verbose_name=_("Parent Table"),
+        help_text=_("Parent table this child inherits from")
+    )
+
+    parent_visibility = models.CharField(
+        max_length=20,
+        choices=[
+            ('sidebar', 'Sidebar\'da Göster (Sayfa)'),
+            ('hidden', 'Arkaplanda (Gizli)'),
+            ('both', 'Her İkisi de'),
+        ],
+        default='sidebar',
+        blank=True,
+        verbose_name=_("Parent Visibility"),
+        help_text=_("How parent table appears in UI (only for is_parent=True)")
+    )
+
+    # Default Sorting Configuration
+    default_sort_column = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        verbose_name=_("Default Sort Column"),
+        help_text=_("Column to sort by default (e.g., 'id' or 'created_at')")
+    )
+
+    default_sort_order = models.CharField(
+        max_length=10,
+        choices=[
+            ('asc', 'FIFO - İlk Giren Üstte (Ascending)'),
+            ('desc', 'LIFO - Son Giren Üstte (Descending)')
+        ],
+        default='desc',
+        verbose_name=_("Default Sort Order"),
+        help_text=_("FIFO: Oldest records first | LIFO: Newest records first")
+    )
+
+    # Table-specific description (for shared tables)
+    table_description = models.TextField(
+        blank=True,
+        verbose_name=_("Table-Specific Description"),
+        help_text=_("Description specific to this table (shown in UI, useful for shared tables)")
+    )
+
+    # Table-level configuration (for shared tables)
+    table_config = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Table Configuration"),
+        help_text=_("Table-level configuration including status filters, custom sorting, etc.")
+    )
+
+    # Record Display Limit
+    display_days_limit = models.IntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_("Kayıt Gösterim Süresi (Gün)"),
+        help_text=_("Kaç günlük kayıtlar gösterilsin? (örn: 5 = son 5 gün). Boş bırakılırsa tüm kayıtlar gösterilir.")
+    )
+
+    # Dialog Integration - Tables can be used as fields in dialogs
+    dialog_fields_tables = models.ManyToManyField(
+        'DialogMetadata',
+        related_name='table_fields',
+        blank=True,
+        verbose_name=_("Dialog Fields (Tables)"),
+        help_text=_("Dialogs that use this table as a field/component")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'table_metadata'
+        verbose_name = _("Table Metadata")
+        verbose_name_plural = _("Table Metadata")
+        ordering = ['display_name']
+
+    def save(self, *args, **kwargs):
+        # Auto-generate integration_id if not set
+        if not self.integration_id:
+            self.integration_id = f"TBL_{self.table_name.upper()}"
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.display_name
+
+
+class ColumnMetadata(models.Model):
+    """
+    Defines metadata for a table column.
+    Controls data type, visibility, validation, and UI rendering.
+    """
+
+    DATA_TYPE_CHOICES = [
+        ('string', 'String'),
+        ('number', 'Number'),
+        ('boolean', 'Boolean'),
+        ('date', 'Date'),
+        ('datetime', 'DateTime'),
+        ('email', 'Email'),
+        ('url', 'URL'),
+        ('phone', 'Phone'),
+        ('json', 'JSON'),
+        ('file', 'File'),
+        ('image', 'Image'),
+    ]
+
+    INPUT_TYPE_CHOICES = [
+        ('text', 'Text Input'),
+        ('textarea', 'Text Area'),
+        ('number', 'Number Input'),
+        ('email', 'Email Input'),
+        ('password', 'Password Input'),
+        ('date', 'Date Picker'),
+        ('datetime', 'DateTime Picker'),
+        ('select', 'Dropdown Select'),
+        ('multiselect', 'Multi Select'),
+        ('checkbox', 'Checkbox'),
+        ('radio', 'Radio Buttons'),
+        ('file', 'File Upload'),
+        ('color', 'Color Picker'),
+        ('richtext', 'Rich Text Editor'),
+    ]
+
+    table = models.ForeignKey(
+        TableMetadata,
+        on_delete=models.CASCADE,
+        related_name='columns',
+        null=True,
+        blank=True,
+        verbose_name=_("Table"),
+        help_text=_("Table this column belongs to (null for dialog-only columns)")
+    )
+
+    ui_id = models.CharField(
+        max_length=100,
+        unique=True,
+        blank=True,
+        null=True,
+        verbose_name=_("UI ID"),
+        help_text=_("Unique ID for connecting UI elements (auto-generated)")
+    )
+
+    column_name = models.CharField(
+        max_length=100,
+        verbose_name=_("Column Name"),
+        help_text=_("Database column name")
+    )
+
+    display_name = models.CharField(
+        max_length=200,
+        verbose_name=_("Display Name"),
+        help_text=_("Label shown in UI")
+    )
+
+    data_type = models.CharField(
+        max_length=20,
+        choices=DATA_TYPE_CHOICES,
+        default='string',
+        verbose_name=_("Data Type")
+    )
+
+    input_type = models.CharField(
+        max_length=20,
+        choices=INPUT_TYPE_CHOICES,
+        default='text',
+        verbose_name=_("Input Type")
+    )
+
+    # Display Configuration
+    is_visible_in_table = models.BooleanField(
+        default=True,
+        verbose_name=_("Visible in Table")
+    )
+
+    is_visible_in_form = models.BooleanField(
+        default=True,
+        verbose_name=_("Visible in Form")
+    )
+
+    is_sortable = models.BooleanField(
+        default=True,
+        verbose_name=_("Sortable")
+    )
+
+    is_filterable = models.BooleanField(
+        default=True,
+        verbose_name=_("Filterable")
+    )
+
+    # Validation
+    is_required = models.BooleanField(
+        default=False,
+        verbose_name=_("Required")
+    )
+
+    is_unique = models.BooleanField(
+        default=False,
+        verbose_name=_("Unique")
+    )
+
+    max_length = models.IntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_("Max Length")
+    )
+
+    min_value = models.FloatField(
+        null=True,
+        blank=True,
+        verbose_name=_("Min Value")
+    )
+
+    max_value = models.FloatField(
+        null=True,
+        blank=True,
+        verbose_name=_("Max Value")
+    )
+
+    validation_regex = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name=_("Validation Regex")
+    )
+
+    # Options for select/multiselect
+    options = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Options"),
+        help_text=_("Array of {value, label} for select inputs")
+    )
+
+    # Options source (for dynamic selects)
+    options_source = models.CharField(
+        max_length=200,
+        blank=True,
+        verbose_name=_("Options Source"),
+        help_text=_("API endpoint or SQL query for dynamic options")
+    )
+
+    # Display order
+    order = models.IntegerField(
+        default=0,
+        verbose_name=_("Display Order")
+    )
+
+    # Default value
+    default_value = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name=_("Default Value")
+    )
+
+    # Data Source & Integration Configuration
+    DATA_SOURCE_CHOICES = [
+        ('manual', 'Manual Input'),
+        ('auto_func', 'Auto Function'),
+        ('external_readonly', 'External Read-Only'),
+        ('dynamic_select', 'Dynamic Select'),
+        ('auto_timestamp', 'Auto Timestamp'),
+    ]
+
+    data_source = models.CharField(
+        max_length=20,
+        choices=DATA_SOURCE_CHOICES,
+        default='manual',
+        verbose_name=_("Data Source"),
+        help_text=_("How this field gets its data")
+    )
+
+    integration_id = models.CharField(
+        max_length=200,
+        unique=True,
+        blank=True,
+        null=True,
+        verbose_name=_("Integration ID"),
+        help_text=_("Unique ID for mapping integration data (auto-generated)")
+    )
+
+    input_field_id = models.CharField(
+        max_length=100,
+        blank=True,
+        verbose_name=_("Input Field ID"),
+        help_text=_("For manual input: which input field to get data from")
+    )
+
+    source_function = models.CharField(
+        max_length=200,
+        blank=True,
+        verbose_name=_("Source Function"),
+        help_text=_("Python function name from ozelbutonolustur.py or entegrasyon.py")
+    )
+
+    field_mapping = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Field Mapping"),
+        help_text=_(
+            "Map external API/function response keys to this column. "
+            "Format: {'api_key': 'column_name', 'nested.key': 'another_column'}"
+        )
+    )
+
+    refresh_interval = models.IntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_("Auto-Refresh Interval (seconds)"),
+        help_text=_("For auto_func columns, how often to refresh data (0 = on save only)")
+    )
+
+    # Dropdown/Droplist Configuration
+    is_dropdown = models.BooleanField(
+        default=False,
+        verbose_name=_("Is Dropdown Column"),
+        help_text=_("Make this column a dropdown with predefined options")
+    )
+
+    dropdown_options = models.TextField(
+        blank=True,
+        verbose_name=_("Dropdown Options"),
+        help_text=_("Comma-separated list of dropdown options (e.g., 'Option1, Option2, Option3')")
+    )
+
+    # Status Column Configuration
+    is_status_column = models.BooleanField(
+        default=False,
+        verbose_name=_("Is Status Column"),
+        help_text=_("Make this column a status column with colored badges")
+    )
+
+    status_options = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Status Options"),
+        help_text=_("Status configuration: [{'label': 'Status Name', 'color': '#hex', 'blink': true/false}]")
+    )
+
+    # Auto Timestamp Configuration
+    TIMESTAMP_FORMAT_CHOICES = [
+        ('%d/%m/%Y %H:%M:%S', 'Gün/Ay/Yıl Saat:Dakika:Saniye (31/12/2025 15:30:45)'),
+        ('%d/%m/%Y', 'Gün/Ay/Yıl (31/12/2025)'),
+        ('%d/%m/%Y %H:%M', 'Gün/Ay/Yıl Saat:Dakika (31/12/2025 15:30)'),
+        ('%Y-%m-%d %H:%M:%S', 'SQL Format (2025-12-31 15:30:45)'),
+        ('%Y-%m-%d', 'SQL Tarih (2025-12-31)'),
+        ('%d.%m.%Y %H:%M:%S', 'Noktalı Format (31.12.2025 15:30:45)'),
+        ('%d.%m.%Y', 'Noktalı Tarih (31.12.2025)'),
+    ]
+
+    timestamp_format = models.CharField(
+        max_length=100,
+        default='%d/%m/%Y %H:%M:%S',
+        blank=True,
+        verbose_name=_("Timestamp Format"),
+        help_text=_("Tarih formatını seçin veya özel Python strftime formatı yazın")
+    )
+
+    # Auto-Timestamp Button Trigger
+    auto_timestamp_on_button = models.BooleanField(
+        default=False,
+        verbose_name=_("Auto Timestamp on Button Click"),
+        help_text=_("Eğer True ise, belirtilen butona basıldığında bu kolona otomatik tarih/saat yazılır")
+    )
+
+    auto_timestamp_button = models.ForeignKey(
+        'ButtonMetadata',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='auto_timestamp_columns',
+        verbose_name=_("Auto Timestamp Button"),
+        help_text=_("Bu butona basıldığında otomatik tarih/saat güncellenecek")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'column_metadata'
+        verbose_name = _("Column Metadata")
+        verbose_name_plural = _("Column Metadata")
+        ordering = ['table', 'order', 'id']
+        unique_together = ['table', 'column_name']
+
+    def save(self, *args, **kwargs):
+        # Validation: A column cannot be both dropdown and status column
+        if self.is_dropdown and self.is_status_column:
+            from django.core.exceptions import ValidationError
+            raise ValidationError("A column cannot be both a dropdown and a status column")
+
+        # Auto-generate ui_id if not set
+        if not self.ui_id:
+            self.ui_id = f"COL_{self.table.table_name}_{self.column_name}"
+
+        # Auto-generate integration_id if not set (for non-manual data sources)
+        # Only generate on CREATE, not on UPDATE (check if pk exists)
+        if not self.pk and not self.integration_id and self.data_source != 'manual':
+            self.integration_id = f"{self.column_name}_{self.data_source}"
+
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.table.table_name}.{self.column_name}"
+
+
+class ButtonMetadata(models.Model):
+    """
+    Defines buttons/actions that appear in the table rows or header.
+    Each button can trigger a Python function from ozelbutonolustur.py
+    """
+
+    BUTTON_TYPE_CHOICES = [
+        ('row', 'Row Action'),
+        ('genel', 'Genel Action'),
+        ('bulk', 'Bulk Action'),
+        ('dialog_button', 'Dialog Button'),
+    ]
+
+    BUTTON_STYLE_CHOICES = [
+        ('primary', 'Primary'),
+        ('secondary', 'Secondary'),
+        ('success', 'Success'),
+        ('danger', 'Danger'),
+        ('warning', 'Warning'),
+        ('info', 'Info'),
+    ]
+
+    BUTTON_ACTION_CHOICES = [
+        ('default', 'Default Function'),
+        ('open_dialog', 'Open Dialog'),
+        ('change_status', 'Change Status'),
+        ('confirm_dropdown', 'Confirm Dropdown Selection'),
+        ('open_pdf', 'Open PDF File'),
+        ('delete_record', 'Delete Record'),
+    ]
+
+    DISPLAY_MODE_CHOICES = [
+        ('icon_text', 'Icon + Text'),
+        ('icon_only', 'Icon Only'),
+        ('text_only', 'Text Only'),
+    ]
+
+    table = models.ForeignKey(
+        TableMetadata,
+        on_delete=models.CASCADE,
+        related_name='buttons',
+        verbose_name=_("Table"),
+        help_text=_("Positioning table - where the button appears in UI")
+    )
+
+    data_table = models.ForeignKey(
+        TableMetadata,
+        on_delete=models.CASCADE,
+        related_name='data_processing_buttons',
+        null=True,
+        blank=True,
+        verbose_name=_("Data Processing Table"),
+        help_text=_("Physical database table for data operations (for child tables, use parent table)")
+    )
+
+    ui_id = models.CharField(
+        max_length=100,
+        unique=True,
+        blank=True,
+        null=True,
+        verbose_name=_("UI ID"),
+        help_text=_("Unique ID for connecting UI elements (auto-generated)")
+    )
+
+    integration_id = models.CharField(
+        max_length=200,
+        unique=True,
+        blank=True,
+        null=True,
+        db_index=True,
+        verbose_name=_("Integration ID"),
+        help_text=_("Unique ID for integration mapping (auto-generated)")
+    )
+
+    button_name = models.CharField(
+        max_length=100,
+        verbose_name=_("Button Name"),
+        help_text=_("Unique identifier for this button")
+    )
+
+    display_text = models.CharField(
+        max_length=200,
+        verbose_name=_("Display Text")
+    )
+
+    button_type = models.CharField(
+        max_length=20,
+        choices=BUTTON_TYPE_CHOICES,
+        default='row',
+        verbose_name=_("Button Type")
+    )
+
+    button_style = models.CharField(
+        max_length=20,
+        choices=BUTTON_STYLE_CHOICES,
+        default='primary',
+        verbose_name=_("Button Style")
+    )
+
+    icon = models.CharField(
+        max_length=50,
+        blank=True,
+        verbose_name=_("Icon")
+    )
+
+    display_mode = models.CharField(
+        max_length=20,
+        choices=DISPLAY_MODE_CHOICES,
+        default='icon_text',
+        verbose_name=_("Display Mode"),
+        help_text=_("How to display the button: icon with text, icon only, or text only")
+    )
+
+    # Function to execute
+    function_name = models.CharField(
+        max_length=100,
+        verbose_name=_("Function Name"),
+        help_text=_("Function name in ozelbutonolustur.py")
+    )
+
+    # Conditional display
+    show_condition = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name=_("Show Condition"),
+        help_text=_("JSON path condition, e.g., 'status==active'")
+    )
+
+    # Confirmation
+    requires_confirmation = models.BooleanField(
+        default=False,
+        verbose_name=_("Requires Confirmation")
+    )
+
+    confirmation_message = models.TextField(
+        blank=True,
+        verbose_name=_("Confirmation Message")
+    )
+
+    order = models.IntegerField(
+        default=0,
+        verbose_name=_("Display Order")
+    )
+
+    # Dialog Configuration
+    opens_dialog = models.BooleanField(
+        default=False,
+        verbose_name=_("Opens Dialog"),
+        help_text=_("Whether this button opens a dialog window")
+    )
+
+    dialog_id = models.CharField(
+        max_length=100,
+        blank=True,
+        verbose_name=_("Dialog ID"),
+        help_text=_("Unique identifier for the dialog, used in ozelbutonolustur.py")
+    )
+
+    dialog_title = models.CharField(
+        max_length=200,
+        blank=True,
+        verbose_name=_("Dialog Title"),
+        help_text=_("Title shown in the dialog window")
+    )
+
+    dialog_columns = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Dialog Columns"),
+        help_text=_("DEPRECATED: Use dialog_config instead. Array of column names to display in the dialog")
+    )
+
+    dialog_config = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Dialog Configuration"),
+        help_text=_(
+            "Advanced dialog configuration with field definitions. "
+            "Format: {'fields': [{'name': 'field1', 'label': 'Field 1', 'type': 'text', 'required': true, ...}]}"
+        )
+    )
+
+    # Button Action Type (DEPRECATED - Use button_action_types instead)
+    button_action_type = models.CharField(
+        max_length=20,
+        choices=BUTTON_ACTION_CHOICES,
+        default='default',
+        blank=True,
+        verbose_name=_("Button Action Type (DEPRECATED)"),
+        help_text=_("DEPRECATED: Use button_action_types instead. Primary action of this button")
+    )
+
+    # Button Action Types (Multiple Actions Support - NEW)
+    button_action_types = models.JSONField(
+        null=True,
+        blank=True,
+        default=list,
+        verbose_name=_("Button Action Types"),
+        help_text=_("Multiple actions for this button. Array of action types: ['default', 'open_dialog', 'change_status', 'confirm_dropdown']")
+    )
+
+    status_direction = models.CharField(
+        max_length=10,
+        choices=[('forward', 'Forward'), ('backward', 'Backward')],
+        blank=True,
+        null=True,
+        verbose_name=_("Status Direction (DEPRECATED)"),
+        help_text=_("DEPRECATED: Use target_status instead. Direction to change status")
+    )
+
+    target_status = models.CharField(
+        max_length=255,
+        blank=True,
+        null=True,
+        verbose_name=_("Target Status"),
+        help_text=_("Target status value to set when button is clicked (for change_status action)")
+    )
+
+    target_column = models.CharField(
+        max_length=255,
+        blank=True,
+        null=True,
+        verbose_name=_("Target Column (DEPRECATED)"),
+        help_text=_("DEPRECATED: Use status_target_column or dropdown_target_column instead")
+    )
+
+    status_target_column = models.CharField(
+        max_length=255,
+        blank=True,
+        null=True,
+        verbose_name=_("Status Target Column"),
+        help_text=_("Column name for change_status action")
+    )
+
+    dropdown_target_column = models.CharField(
+        max_length=255,
+        blank=True,
+        null=True,
+        verbose_name=_("Dropdown Target Column"),
+        help_text=_("Column name for confirm_dropdown action")
+    )
+
+    droplist_lock_mode = models.CharField(
+        max_length=10,
+        choices=[('lock', 'Kilitle'), ('unlock', 'Kilidi Aç')],
+        blank=True,
+        null=True,
+        default='lock',
+        verbose_name=_("Droplist Lock Mode"),
+        help_text=_("Lock or unlock droplist (only for confirm_dropdown action)")
+    )
+
+    # PDF Configuration (for open_pdf action)
+    pdf_field_name = models.CharField(
+        max_length=255,
+        blank=True,
+        null=True,
+        verbose_name=_("PDF Field Name"),
+        help_text=_("Field name that contains the PDF filename (only for open_pdf action)")
+    )
+
+    pdf_column_name = models.CharField(
+        max_length=255,
+        blank=True,
+        null=True,
+        verbose_name=_("PDF Column Name"),
+        help_text=_("Column that contains the PDF filename")
+    )
+
+    pdf_folder_path = models.CharField(
+        max_length=500,
+        blank=True,
+        null=True,
+        verbose_name=_("PDF Folder Path"),
+        help_text=_("Folder path to search for PDF files")
+    )
+
+    visibility_rules = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Visibility Rules"),
+        help_text=_("Visual condition builder rules for button visibility")
+    )
+
+    # Auto Timestamp Trigger
+    auto_trigger_timestamp = models.BooleanField(
+        default=False,
+        verbose_name=_("Auto Trigger Timestamp"),
+        help_text=_("Automatically write current date/time to a column when this button is clicked")
+    )
+
+    auto_trigger_column = models.CharField(
+        max_length=255,
+        blank=True,
+        null=True,
+        verbose_name=_("Auto Trigger Column"),
+        help_text=_("Column to write timestamp to (must be date/datetime/time type)")
+    )
+
+    auto_trigger_format = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        default='%d/%m/%Y %H:%M:%S',
+        verbose_name=_("Auto Trigger Format"),
+        help_text=_("Date/time format for auto trigger (Python strftime format)")
+    )
+
+    # Delete Operation Configuration (for delete_record action)
+    delete_mode = models.CharField(
+        max_length=20,
+        choices=[
+            ('hard', 'Hard Delete - Permanently delete record'),
+            ('soft', 'Soft Delete - Mark as deleted'),
+            ('snapshot', 'Snapshot & Delete - Save copy then delete'),
+        ],
+        blank=True,
+        null=True,
+        default='hard',
+        verbose_name=_("Delete Mode"),
+        help_text=_("Type of delete operation (only for delete_record action)")
+    )
+
+    snapshot_target_table = models.CharField(
+        max_length=255,
+        blank=True,
+        null=True,
+        verbose_name=_("Snapshot Target Table"),
+        help_text=_("Table name to store deleted record snapshot (for snapshot mode)")
+    )
+
+    snapshot_columns = models.JSONField(
+        blank=True,
+        null=True,
+        default=list,
+        verbose_name=_("Snapshot Columns"),
+        help_text=_("List of column names to include in snapshot (for snapshot mode)")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'button_metadata'
+        verbose_name = _("Button Metadata")
+        verbose_name_plural = _("Button Metadata")
+        ordering = ['table', 'order', 'id']
+        unique_together = ['table', 'button_name']
+
+    def save(self, *args, **kwargs):
+        # Auto-generate ui_id if not set
+        if not self.ui_id:
+            self.ui_id = f"BTN_{self.table.table_name}_{self.button_name}"
+
+        # Auto-generate integration_id if not set
+        if not self.integration_id:
+            self.integration_id = f"BTN_{self.table.table_name}_{self.button_name}_{self.button_type}".upper()
+
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.table.table_name}.{self.button_name}"
+
+
+class DialogMetadata(models.Model):
+    """
+    Defines reusable dialog/modal configurations.
+    Dialogs can be triggered by buttons or other UI elements.
+    """
+
+    dialog_name = models.CharField(
+        max_length=100,
+        unique=True,
+        verbose_name=_("Dialog Name"),
+        help_text=_("Unique identifier for this dialog")
+    )
+
+    integration_id = models.CharField(
+        max_length=200,
+        unique=True,
+        blank=True,
+        null=True,
+        db_index=True,
+        verbose_name=_("Integration ID"),
+        help_text=_("Unique ID for integration mapping (auto-generated: DLG_{dialog_name})")
+    )
+
+    table = models.ForeignKey(
+        TableMetadata,
+        on_delete=models.CASCADE,
+        related_name='dialogs',
+        null=True,
+        blank=True,
+        verbose_name=_("Table"),
+        help_text=_("Optional: Associate dialog with a specific table (parent table)")
+    )
+
+    own_table_name = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        verbose_name=_("Own Table Name"),
+        help_text=_("Dialog'un kendi veri tablosu (auto-generated: {dialog_name}_data)")
+    )
+
+    # Linked Table - For new dialog architecture
+    linked_table = models.ForeignKey(
+        TableMetadata,
+        on_delete=models.SET_NULL,
+        related_name='linked_dialogs',
+        null=True,
+        blank=True,
+        verbose_name=_("Linked Table"),
+        help_text=_("Connect dialog to an existing table (new architecture). If set, fields will be ignored.")
+    )
+
+    title = models.CharField(
+        max_length=200,
+        verbose_name=_("Dialog Title")
+    )
+
+    description = models.TextField(
+        blank=True,
+        verbose_name=_("Description")
+    )
+
+    # Dialog Configuration
+    dialog_type = models.CharField(
+        max_length=20,
+        choices=[
+            ('modal', 'Modal'),
+            ('drawer', 'Drawer/Sidebar'),
+            ('fullscreen', 'Fullscreen'),
+            ('custom', 'Custom'),
+        ],
+        default='modal',
+        verbose_name=_("Dialog Type")
+    )
+
+    width = models.CharField(
+        max_length=20,
+        blank=True,
+        default='md',
+        verbose_name=_("Width"),
+        help_text=_("Dialog width: sm, md, lg, xl, full")
+    )
+
+    height = models.CharField(
+        max_length=20,
+        blank=True,
+        verbose_name=_("Height"),
+        help_text=_("Dialog height: auto, sm, md, lg, xl, full")
+    )
+
+    # Fields Configuration
+    fields = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Fields"),
+        help_text=_(
+            "Array of field definitions for the dialog. "
+            "Format: [{'name': 'field1', 'label': 'Field 1', 'type': 'text', 'required': true, ...}]"
+        )
+    )
+
+    # Actions/Buttons in Dialog
+    actions = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Dialog Actions"),
+        help_text=_(
+            "Array of action buttons in the dialog. "
+            "Format: [{'label': 'Save', 'type': 'primary', 'action': 'submit'}, ...]"
+        )
+    )
+
+    # Behavior
+    closable = models.BooleanField(
+        default=True,
+        verbose_name=_("Closable"),
+        help_text=_("Can the dialog be closed by user?")
+    )
+
+    close_on_backdrop = models.BooleanField(
+        default=True,
+        verbose_name=_("Close on Backdrop Click")
+    )
+
+    show_close_button = models.BooleanField(
+        default=True,
+        verbose_name=_("Show Close Button")
+    )
+
+    # Function to execute on submit
+    submit_function = models.CharField(
+        max_length=200,
+        blank=True,
+        verbose_name=_("Submit Function"),
+        help_text=_("Python function to execute when dialog is submitted")
+    )
+
+    # Validation
+    validation_rules = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Validation Rules"),
+        help_text=_("Validation rules for dialog fields")
+    )
+
+    # Styling
+    custom_class = models.CharField(
+        max_length=200,
+        blank=True,
+        verbose_name=_("Custom CSS Class")
+    )
+
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_("Is Active")
+    )
+
+    # Row Detail Dialog Flag
+    is_row_detail_dialog = models.BooleanField(
+        default=False,
+        verbose_name=_("Is Row Detail Dialog"),
+        help_text=_("If true, this dialog will be shown when clicking table rows")
+    )
+
+    # Record Display Limit
+    display_days_limit = models.IntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_("Kayıt Gösterim Süresi (Gün)"),
+        help_text=_("Kaç günlük kayıtlar gösterilsin? (örn: 5 = son 5 gün). Boş bırakılırsa tüm kayıtlar gösterilir.")
+    )
+
+    # Matching Rules for Dialog Record Linking
+    matching_rules = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Matching Rules"),
+        help_text=_(
+            "Rules for matching dialog records with source records. "
+            "Format: {'source_table': 'records', 'target_table': 'detaylar', 'rules': [...], 'min_score': 70}"
+        )
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'dialog_metadata'
+        verbose_name = _("Dialog Metadata")
+        verbose_name_plural = _("Dialog Metadata")
+        ordering = ['dialog_name']
+
+    def save(self, *args, **kwargs):
+        # Auto-generate integration_id if not set
+        if not self.integration_id:
+            self.integration_id = f"DLG_{self.dialog_name.upper()}"
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.dialog_name
+
+
+class DialogRecordMatch(models.Model):
+    """
+    Stores matches between source records and dialog detail records
+    Used for intelligent record linking based on matching criteria
+    """
+
+    STATUS_CHOICES = [
+        ('matched', _('Matched')),
+        ('pending', _('Pending')),
+        ('failed', _('Failed')),
+        ('manual', _('Manual')),
+    ]
+
+    # Source Record (Ana Kayıt)
+    source_table_name = models.CharField(
+        max_length=100,
+        verbose_name=_("Source Table Name")
+    )
+    source_record_id = models.IntegerField(
+        verbose_name=_("Source Record ID")
+    )
+
+    # Target Record (Detay Kayıt)
+    dialog = models.ForeignKey(
+        DialogMetadata,
+        on_delete=models.CASCADE,
+        related_name='matches',
+        verbose_name=_("Dialog")
+    )
+    target_table_name = models.CharField(
+        max_length=100,
+        verbose_name=_("Target Table Name")
+    )
+    target_record_id = models.IntegerField(
+        verbose_name=_("Target Record ID")
+    )
+
+    # Matching Information
+    match_score = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        verbose_name=_("Match Score"),
+        help_text=_("Score from 0-100 indicating match quality")
+    )
+    match_criteria = models.JSONField(
+        verbose_name=_("Match Criteria"),
+        help_text=_("Which criteria were used for matching")
+    )
+    matched_fields = models.JSONField(
+        verbose_name=_("Matched Fields"),
+        help_text=_("Field values that matched")
+    )
+
+    # Status and Priority
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default='matched',
+        verbose_name=_("Status")
+    )
+    is_primary = models.BooleanField(
+        default=True,
+        verbose_name=_("Is Primary Match"),
+        help_text=_("Is this the primary match if multiple matches exist?")
+    )
+
+    # Metadata
+    matched_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name=_("Matched At")
+    )
+    matched_by = models.CharField(
+        max_length=20,
+        default='auto',
+        verbose_name=_("Matched By"),
+        help_text=_("'auto', 'manual', 'retroactive', 'integration'")
+    )
+    is_valid = models.BooleanField(
+        default=True,
+        verbose_name=_("Is Valid")
+    )
+    invalidated_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_("Invalidated At")
+    )
+    invalidation_reason = models.CharField(
+        max_length=255,
+        null=True,
+        blank=True,
+        verbose_name=_("Invalidation Reason")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'dialog_record_matches'
+        verbose_name = _("Dialog Record Match")
+        verbose_name_plural = _("Dialog Record Matches")
+        ordering = ['-matched_at', '-match_score']
+        indexes = [
+            models.Index(fields=['source_table_name', 'source_record_id'], name='idx_drm_source'),
+            models.Index(fields=['target_table_name', 'target_record_id'], name='idx_drm_target'),
+            models.Index(fields=['dialog', 'is_valid'], name='idx_drm_dialog'),
+            models.Index(fields=['match_score'], name='idx_drm_score'),
+            models.Index(fields=['status', 'matched_at'], name='idx_drm_status'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['dialog', 'source_record_id', 'target_record_id', 'is_valid'],
+                condition=models.Q(is_valid=True),
+                name='unique_valid_match'
+            ),
+        ]
+
+    def __str__(self):
+        return f"Match: {self.source_table_name}#{self.source_record_id} → {self.target_table_name}#{self.target_record_id} ({self.match_score}%)"
+
+
+class PermissionMetadata(models.Model):
+    """
+    Defines user/role permissions for tables and actions.
+    """
+
+    PERMISSION_TYPE_CHOICES = [
+        ('view', 'View'),
+        ('create', 'Create'),
+        ('edit', 'Edit'),
+        ('delete', 'Delete'),
+        ('export', 'Export'),
+        ('custom', 'Custom Action'),
+    ]
+
+    table = models.ForeignKey(
+        TableMetadata,
+        on_delete=models.CASCADE,
+        related_name='permissions',
+        verbose_name=_("Table")
+    )
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        verbose_name=_("User")
+    )
+
+    role_name = models.CharField(
+        max_length=100,
+        blank=True,
+        verbose_name=_("Role Name"),
+        help_text=_("Role identifier (alternative to user)")
+    )
+
+    permission_type = models.CharField(
+        max_length=20,
+        choices=PERMISSION_TYPE_CHOICES,
+        verbose_name=_("Permission Type")
+    )
+
+    button = models.ForeignKey(
+        ButtonMetadata,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        verbose_name=_("Button"),
+        help_text=_("For custom action permissions")
+    )
+
+    is_granted = models.BooleanField(
+        default=True,
+        verbose_name=_("Is Granted")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'permission_metadata'
+        verbose_name = _("Permission Metadata")
+        verbose_name_plural = _("Permission Metadata")
+
+    def __str__(self):
+        target = self.user.username if self.user else self.role_name
+        return f"{self.table.table_name}.{self.permission_type} -> {target}"
+
+
+class ActionMapping(models.Model):
+    """
+    Defines reactive mappings between UI elements (buttons, inputs, columns).
+    When source_id triggers, target_id receives the action.
+    """
+
+    ACTION_TYPE_CHOICES = [
+        # Visual Commands
+        ('open', 'Open'),
+        ('close', 'Close'),
+        ('show', 'Show'),
+        ('hide', 'Hide'),
+        ('toggle', 'Toggle'),
+
+        # Data Commands
+        ('set_value', 'Set Value'),
+        ('get_value', 'Get Value'),
+        ('refresh', 'Refresh Data'),
+        ('submit', 'Submit Form'),
+        ('clear', 'Clear Data'),
+
+        # Logical Commands
+        ('calculate', 'Calculate'),
+        ('validate', 'Validate'),
+        ('trigger_function', 'Trigger Function'),
+        ('conditional', 'Conditional Action'),
+    ]
+
+    # Source: What triggers the action
+    source_id = models.CharField(
+        max_length=200,
+        db_index=True,
+        verbose_name=_("Source ID"),
+        help_text=_("UI ID that triggers the action (e.g., BTN_table_save, COL_table_price)")
+    )
+
+    source_event = models.CharField(
+        max_length=50,
+        default='click',
+        verbose_name=_("Source Event"),
+        help_text=_("Event type: click, change, blur, focus, load")
+    )
+
+    # Target: What receives the action
+    target_id = models.CharField(
+        max_length=200,
+        db_index=True,
+        verbose_name=_("Target ID"),
+        help_text=_("UI ID that receives the action")
+    )
+
+    action_type = models.CharField(
+        max_length=50,
+        choices=ACTION_TYPE_CHOICES,
+        verbose_name=_("Action Type")
+    )
+
+    # Action Configuration
+    action_config = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Action Configuration"),
+        help_text=_(
+            "Additional parameters for the action. "
+            "Examples: "
+            "{'value': 'some_value'}, "
+            "{'animation': 'fade', 'duration': 300}, "
+            "{'function_name': 'calculate_total'}"
+        )
+    )
+
+    # Conditional Execution
+    condition = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name=_("Condition"),
+        help_text=_("Optional condition for action execution (e.g., 'value > 100')")
+    )
+
+    # Execution Order
+    order = models.IntegerField(
+        default=0,
+        verbose_name=_("Execution Order"),
+        help_text=_("When multiple actions are triggered, execute in this order")
+    )
+
+    # Debounce/Throttle
+    debounce_ms = models.IntegerField(
+        default=0,
+        verbose_name=_("Debounce (ms)"),
+        help_text=_("Delay action execution to prevent rapid firing")
+    )
+
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_("Is Active")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'action_mapping'
+        verbose_name = _("Action Mapping")
+        verbose_name_plural = _("Action Mappings")
+        ordering = ['source_id', 'order']
+        indexes = [
+            models.Index(fields=['source_id', 'source_event']),
+            models.Index(fields=['target_id']),
+        ]
+
+    def __str__(self):
+        return f"{self.source_id} ({self.source_event}) → {self.target_id} [{self.action_type}]"
+
+
+class CalculationRule(models.Model):
+    """
+    Defines calculation rules for reactive computation.
+    Supports mathematical operations between multiple UI IDs.
+    """
+
+    OPERATOR_CHOICES = [
+        ('add', 'Addition (+)'),
+        ('subtract', 'Subtraction (-)'),
+        ('multiply', 'Multiplication (*)'),
+        ('divide', 'Division (/)'),
+        ('power', 'Power (**)'),
+        ('modulo', 'Modulo (%)'),
+        ('custom', 'Custom Expression'),
+    ]
+
+    rule_name = models.CharField(
+        max_length=100,
+        unique=True,
+        verbose_name=_("Rule Name"),
+        help_text=_("Unique name for this calculation rule")
+    )
+
+    # Target: Where the result goes
+    target_id = models.CharField(
+        max_length=200,
+        db_index=True,
+        verbose_name=_("Target ID"),
+        help_text=_("UI ID that receives the calculation result")
+    )
+
+    # Operands: Source IDs or static values
+    operands = models.JSONField(
+        verbose_name=_("Operands"),
+        help_text=_(
+            "List of operands: UI IDs or static values. "
+            "Example: ['COL_table_price', 'COL_table_quantity', 0.18]"
+        )
+    )
+
+    operator = models.CharField(
+        max_length=20,
+        choices=OPERATOR_CHOICES,
+        verbose_name=_("Operator")
+    )
+
+    # For custom expressions
+    expression = models.TextField(
+        blank=True,
+        verbose_name=_("Custom Expression"),
+        help_text=_(
+            "Python expression for complex calculations. "
+            "Use {ID} as placeholders. Example: '({COL_price} * {COL_qty}) * (1 + {VAT_RATE})'"
+        )
+    )
+
+    # Result formatting
+    decimal_places = models.IntegerField(
+        default=2,
+        verbose_name=_("Decimal Places"),
+        help_text=_("Round result to this many decimal places")
+    )
+
+    # Auto-recalculate on change
+    auto_calculate = models.BooleanField(
+        default=True,
+        verbose_name=_("Auto Calculate"),
+        help_text=_("Automatically recalculate when any operand changes")
+    )
+
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_("Is Active")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'calculation_rule'
+        verbose_name = _("Calculation Rule")
+        verbose_name_plural = _("Calculation Rules")
+
+    def __str__(self):
+        return f"{self.rule_name}: {self.operands} → {self.target_id}"
+
+
+class ConditionalRule(models.Model):
+    """
+    Defines conditional logic for reactive actions.
+    IF condition THEN action ELSE alternative_action
+    """
+
+    CONDITION_TYPE_CHOICES = [
+        ('equals', 'Equals (==)'),
+        ('not_equals', 'Not Equals (!=)'),
+        ('greater', 'Greater Than (>)'),
+        ('greater_equal', 'Greater or Equal (>=)'),
+        ('less', 'Less Than (<)'),
+        ('less_equal', 'Less or Equal (<=)'),
+        ('contains', 'Contains'),
+        ('not_contains', 'Not Contains'),
+        ('is_empty', 'Is Empty'),
+        ('is_not_empty', 'Is Not Empty'),
+        ('custom', 'Custom Expression'),
+    ]
+
+    rule_name = models.CharField(
+        max_length=100,
+        unique=True,
+        verbose_name=_("Rule Name")
+    )
+
+    # Condition
+    condition_id = models.CharField(
+        max_length=200,
+        db_index=True,
+        verbose_name=_("Condition ID"),
+        help_text=_("UI ID to evaluate")
+    )
+
+    condition_type = models.CharField(
+        max_length=20,
+        choices=CONDITION_TYPE_CHOICES,
+        verbose_name=_("Condition Type")
+    )
+
+    condition_value = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name=_("Condition Value"),
+        help_text=_("Value to compare against (can be static or another UI ID)")
+    )
+
+    # For complex conditions
+    custom_condition = models.TextField(
+        blank=True,
+        verbose_name=_("Custom Condition"),
+        help_text=_("Python expression for complex conditions. Use {ID} placeholders.")
+    )
+
+    # Actions
+    then_action_mapping = models.ForeignKey(
+        ActionMapping,
+        on_delete=models.CASCADE,
+        related_name='conditional_then',
+        null=True,
+        blank=True,
+        verbose_name=_("THEN Action")
+    )
+
+    else_action_mapping = models.ForeignKey(
+        ActionMapping,
+        on_delete=models.CASCADE,
+        related_name='conditional_else',
+        null=True,
+        blank=True,
+        verbose_name=_("ELSE Action")
+    )
+
+    # Alternative: Direct action configs
+    then_action_config = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("THEN Action Config"),
+        help_text=_("Action configuration if condition is true")
+    )
+
+    else_action_config = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("ELSE Action Config"),
+        help_text=_("Action configuration if condition is false")
+    )
+
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_("Is Active")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'conditional_rule'
+        verbose_name = _("Conditional Rule")
+        verbose_name_plural = _("Conditional Rules")
+
+    def __str__(self):
+        return f"{self.rule_name}: IF {self.condition_id} {self.condition_type} {self.condition_value}"
+
+
+class ActionLog(models.Model):
+    """
+    Logs all reactive actions for debugging and audit trail.
+    """
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='metadata_action_logs',
+        verbose_name=_("User")
+    )
+
+    source_id = models.CharField(
+        max_length=200,
+        db_index=True,
+        verbose_name=_("Source ID")
+    )
+
+    target_id = models.CharField(
+        max_length=200,
+        verbose_name=_("Target ID")
+    )
+
+    action_type = models.CharField(
+        max_length=50,
+        verbose_name=_("Action Type")
+    )
+
+    action_mapping = models.ForeignKey(
+        ActionMapping,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        verbose_name=_("Action Mapping")
+    )
+
+    input_data = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Input Data"),
+        help_text=_("Data that triggered the action")
+    )
+
+    output_data = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Output Data"),
+        help_text=_("Result of the action")
+    )
+
+    execution_time_ms = models.IntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_("Execution Time (ms)")
+    )
+
+    success = models.BooleanField(
+        default=True,
+        verbose_name=_("Success")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'action_log'
+        verbose_name = _("Action Log")
+        verbose_name_plural = _("Action Logs")
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['-created_at', 'user']),
+            models.Index(fields=['source_id', '-created_at']),
+        ]
+
+    def __str__(self):
+        status = "✓" if self.success else "✗"
+        return f"{status} {self.source_id} → {self.target_id} @ {self.created_at}"
+
+
+class ErrorLog(models.Model):
+    """
+    Logs errors for user-friendly messages and admin debugging.
+    """
+
+    SEVERITY_CHOICES = [
+        ('info', 'Info'),
+        ('warning', 'Warning'),
+        ('error', 'Error'),
+        ('critical', 'Critical'),
+    ]
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='metadata_error_logs',
+        verbose_name=_("User")
+    )
+
+    severity = models.CharField(
+        max_length=20,
+        choices=SEVERITY_CHOICES,
+        default='error',
+        verbose_name=_("Severity")
+    )
+
+    # Context
+    page_id = models.CharField(
+        max_length=200,
+        blank=True,
+        verbose_name=_("Page ID")
+    )
+
+    action_id = models.CharField(
+        max_length=200,
+        blank=True,
+        verbose_name=_("Action ID")
+    )
+
+    source_id = models.CharField(
+        max_length=200,
+        blank=True,
+        db_index=True,
+        verbose_name=_("Source ID")
+    )
+
+    # Error Details
+    error_message = models.TextField(
+        verbose_name=_("Error Message"),
+        help_text=_("User-friendly error message")
+    )
+
+    error_type = models.CharField(
+        max_length=100,
+        blank=True,
+        verbose_name=_("Error Type"),
+        help_text=_("Python exception type")
+    )
+
+    stack_trace = models.TextField(
+        blank=True,
+        verbose_name=_("Stack Trace"),
+        help_text=_("Full traceback for admin debugging")
+    )
+
+    # Request Context
+    request_data = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Request Data")
+    )
+
+    # Resolution
+    is_resolved = models.BooleanField(
+        default=False,
+        verbose_name=_("Is Resolved")
+    )
+
+    resolved_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='metadata_resolved_errors',
+        verbose_name=_("Resolved By")
+    )
+
+    resolved_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_("Resolved At")
+    )
+
+    notes = models.TextField(
+        blank=True,
+        verbose_name=_("Admin Notes")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'error_log'
+        verbose_name = _("Error Log")
+        verbose_name_plural = _("Error Logs")
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['-created_at', 'severity']),
+            models.Index(fields=['user', '-created_at']),
+        ]
+
+    def __str__(self):
+        return f"[{self.severity.upper()}] {self.error_message[:50]} @ {self.created_at}"
+
+
+class Integration(models.Model):
+    """
+    Defines data integrations for table columns or dialog fields.
+    Integrations can fetch data from external sources (JSON or Python functions)
+    and automatically populate fields with row-level isolation.
+    """
+
+    INTEGRATION_TARGET_CHOICES = [
+        ('table', 'Table Column'),
+        ('dialog', 'Dialog Field'),
+    ]
+
+    INTEGRATION_METHOD_CHOICES = [
+        ('json', 'JSON Data'),
+        ('python_function', 'Python Function'),
+    ]
+
+    name = models.CharField(
+        max_length=200,
+        verbose_name=_("Integration Name"),
+        help_text=_("Descriptive name for this integration")
+    )
+
+    # Target: What receives the integrated data
+    target_type = models.CharField(
+        max_length=20,
+        choices=INTEGRATION_TARGET_CHOICES,
+        verbose_name=_("Target Type"),
+        help_text=_("Whether this integration targets a table column or dialog field")
+    )
+
+    target_table = models.ForeignKey(
+        TableMetadata,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='integrations',
+        verbose_name=_("Target Table"),
+        help_text=_("Table that contains the target column")
+    )
+
+    target_dialog = models.ForeignKey(
+        DialogMetadata,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='integrations',
+        verbose_name=_("Target Dialog"),
+        help_text=_("Dialog that contains the target field")
+    )
+
+    column_field_name = models.CharField(
+        max_length=100,
+        verbose_name=_("Column/Field Name"),
+        help_text=_("Name of the column (for tables) or field (for dialogs) that receives data")
+    )
+
+    # Integration Method
+    method = models.CharField(
+        max_length=20,
+        choices=INTEGRATION_METHOD_CHOICES,
+        verbose_name=_("Integration Method"),
+        help_text=_("How to fetch the data: from JSON or Python function")
+    )
+
+    # For Python Function method
+    function_name = models.CharField(
+        max_length=200,
+        blank=True,
+        verbose_name=_("Python Function Name"),
+        help_text=_("Function name from kolonentegrasyonlari.py (e.g., get_iot_temperature_with_integration_id)")
+    )
+
+    # For JSON method - İKİ YÖNTEM DESTEĞİ
+    json_data = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("JSON Data (Inline)"),
+        help_text=_("Buraya direkt JSON yazabilirsiniz. Örn: {'1': {'value': 'veri1'}, '2': {'value': 'veri2'}}")
+    )
+
+    json_file_path = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name=_("JSON Dosya Yolu"),
+        help_text=_("Harici JSON dosya yolu. Örn: 'integration_data/test_kolon6.json'. "
+                   "Not: json_file_path varsa önce o okunur, yoksa json_data kullanılır.")
+    )
+
+    key_path = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name=_("Key Path"),
+        help_text=_("Path to extract value from JSON/function response (e.g., 'data.temperature' or 'result.value')")
+    )
+
+    # Execution Configuration
+    TRIGGER_CHOICES = [
+        ('on_load', 'On Record Load'),
+        ('on_create', 'On Record Create'),
+        ('on_update', 'On Record Update'),
+        ('on_save', 'On Record Save (Create or Update)'),
+        ('on_field_change', 'On Specific Field Change'),
+        ('on_interval', 'On Time Interval'),
+        ('manual', 'Manual Trigger Only'),
+    ]
+
+    trigger = models.CharField(
+        max_length=20,
+        choices=TRIGGER_CHOICES,
+        default='on_load',
+        verbose_name=_("Trigger"),
+        help_text=_("When should this integration execute?")
+    )
+
+    trigger_field = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        verbose_name=_("Trigger Field"),
+        help_text=_("For 'on_field_change' trigger: which field change triggers the integration")
+    )
+
+    refresh_interval = models.IntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_("Refresh Interval (seconds)"),
+        help_text=_("For 'on_interval' trigger: how often to refresh data (in seconds)")
+    )
+
+    # Row-level Data Isolation
+    use_row_context = models.BooleanField(
+        default=True,
+        verbose_name=_("Use Row Context"),
+        help_text=_("Pass row ID and row data to function to prevent data mixing between rows")
+    )
+
+    context_id_field = models.CharField(
+        max_length=100,
+        default='id',
+        verbose_name=_("Context ID Field"),
+        help_text=_("Which field to use as row identifier (default: 'id')")
+    )
+
+    # Behavior
+    overwrite_existing = models.BooleanField(
+        default=True,
+        verbose_name=_("Overwrite Existing Data"),
+        help_text=_("If false, only populate empty fields")
+    )
+
+    cache_duration = models.IntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_("Cache Duration (seconds)"),
+        help_text=_("Cache integration results for this many seconds (0 = no cache)")
+    )
+
+    # Record Filtering - HANGI KAYITLARA UYGULANACAK?
+    record_filter = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Kayıt Filtresi"),
+        help_text=_("Hangi kayıtlara uygulanacak? Örn: {'id': 5} veya {'status': 'active'} veya {'id__in': [1,2,3]}. Boş bırakılırsa tüm kayıtlara uygulanır.")
+    )
+
+    apply_to_existing_records = models.BooleanField(
+        default=True,
+        verbose_name=_("Mevcut Kayıtlara Uygula"),
+        help_text=_("Periodic execution sırasında mevcut kayıtlara da uygulanacak mı?")
+    )
+
+    apply_to_new_records = models.BooleanField(
+        default=True,
+        verbose_name=_("Yeni Kayıtlara Uygula"),
+        help_text=_("Yeni kayıt oluşturulduğunda (on_create/on_save trigger) uygulanacak mı?")
+    )
+
+    # Error Handling
+    on_error = models.CharField(
+        max_length=20,
+        choices=[
+            ('skip', 'Skip and Continue'),
+            ('retry', 'Retry'),
+            ('use_default', 'Use Default Value'),
+            ('raise', 'Raise Error'),
+        ],
+        default='skip',
+        verbose_name=_("On Error"),
+        help_text=_("What to do if integration fails")
+    )
+
+    error_default_value = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name=_("Error Default Value"),
+        help_text=_("Value to use if integration fails and on_error='use_default'")
+    )
+
+    retry_count = models.IntegerField(
+        default=3,
+        verbose_name=_("Retry Count"),
+        help_text=_("Number of retries if on_error='retry'")
+    )
+
+    # Status
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_("Is Active")
+    )
+
+    last_execution = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_("Last Execution"),
+        help_text=_("When this integration last executed successfully")
+    )
+
+    last_error = models.TextField(
+        null=True,
+        blank=True,
+        verbose_name=_("Last Error"),
+        help_text=_("Last error message if integration failed")
+    )
+
+    execution_count = models.IntegerField(
+        default=0,
+        verbose_name=_("Execution Count"),
+        help_text=_("Total number of times this integration has executed")
+    )
+
+    error_count = models.IntegerField(
+        default=0,
+        verbose_name=_("Error Count"),
+        help_text=_("Total number of errors encountered")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'integration'
+        verbose_name = _("Integration")
+        verbose_name_plural = _("Integrations")
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['target_type', 'is_active']),
+            models.Index(fields=['trigger', 'is_active']),
+        ]
+
+    def __str__(self):
+        target = f"{self.target_table.display_name if self.target_table else self.target_dialog.dialog_name}"
+        return f"{self.name} → {target}.{self.column_field_name}"
+
+    def clear_integration_data(self):
+        """
+        Clear all data that was written by this integration.
+        Sets the target column to NULL for all records.
+        """
+        if self.target_type == 'table' and self.target_table and self.column_field_name:
+            from django.db import connections
+
+            table_name = self.target_table.table_name
+            db_alias = self.target_table.database_alias
+
+            try:
+                with connections[db_alias].cursor() as cursor:
+                    # Clear the column for all records
+                    cursor.execute(
+                        f'UPDATE {table_name} SET {self.column_field_name} = NULL'
+                    )
+                    affected = cursor.rowcount
+
+                import logging
+                logger = logging.getLogger(__name__)
+                logger.info(f"🧹 Cleared integration data: {self.name} ({affected} records)")
+
+            except Exception as e:
+                import logging
+                logger = logging.getLogger(__name__)
+                logger.error(f"❌ Failed to clear integration data for {self.name}: {e}")
+
+    def execute_integration_now(self):
+        """
+        Execute this integration immediately for all applicable records.
+        Called when integration is created or activated.
+        """
+        if self.target_type == 'table' and self.target_table and self.column_field_name:
+            import logging
+            logger = logging.getLogger(__name__)
+
+            try:
+                # Import here to avoid circular imports
+                from apps.metadata.tasks import execute_table_integration
+
+                logger.info(f"⚡ Executing integration immediately: {self.name}")
+                updated = execute_table_integration(self)
+                logger.info(f"✅ Integration executed: {updated} records updated")
+
+            except Exception as e:
+                logger.error(f"❌ Failed to execute integration {self.name}: {e}")
+
+    def save(self, *args, **kwargs):
+        """
+        Override save to:
+        - Execute integration when created or activated
+        - Clear data when deactivated
+        """
+        is_new = not self.pk
+        should_execute = False
+        should_clear = False
+
+        # Check if this is an update (not a new object)
+        if not is_new:
+            try:
+                old_instance = Integration.objects.get(pk=self.pk)
+
+                # If integration is being deactivated, clear its data
+                if old_instance.is_active and not self.is_active:
+                    should_clear = True
+
+                # If integration is being activated, execute it
+                elif not old_instance.is_active and self.is_active:
+                    should_execute = True
+
+            except Integration.DoesNotExist:
+                pass
+        else:
+            # New integration - execute if active
+            if self.is_active:
+                should_execute = True
+
+        # Save first
+        super().save(*args, **kwargs)
+
+        # Then execute or clear (after save so self.pk exists)
+        if should_clear:
+            self.clear_integration_data()
+        elif should_execute:
+            self.execute_integration_now()
+
+    def delete(self, *args, **kwargs):
+        """
+        Override delete to clear data before deleting the integration.
+        """
+        import logging
+        logger = logging.getLogger(__name__)
+
+        # Clear integration data before deleting (but don't fail if it errors)
+        try:
+            logger.info(f"🗑️ Deleting integration: {self.name}")
+            self.clear_integration_data()
+            logger.info(f"✅ Integration data cleared: {self.name}")
+        except Exception as e:
+            logger.warning(f"⚠️ Could not clear integration data for {self.name}: {e}")
+
+        super().delete(*args, **kwargs)
+        logger.info(f"✅ Integration deleted: {self.name}")
+
+
+class AppCustomization(models.Model):
+    """
+    Singleton model to store app customization settings.
+    Only one instance should exist.
+    """
+    app_name = models.CharField(
+        max_length=100,
+        default='MegaYapı',
+        verbose_name=_("Application Name"),
+        help_text=_("Main application name displayed in header")
+    )
+    app_subtitle = models.CharField(
+        max_length=200,
+        default='Dynamic Application Engine',
+        verbose_name=_("Application Subtitle"),
+        help_text=_("Subtitle displayed below app name")
+    )
+    version_text = models.CharField(
+        max_length=50,
+        default='v1.0.0 Beta',
+        verbose_name=_("Version Text"),
+        help_text=_("Version text displayed in sidebar footer")
+    )
+    footer_text = models.CharField(
+        max_length=100,
+        default='Metadata Engine',
+        verbose_name=_("Footer Text"),
+        help_text=_("Footer text displayed in sidebar")
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'app_customization'
+        verbose_name = _("App Customization")
+        verbose_name_plural = _("App Customization")
+
+    def __str__(self):
+        return f"App Customization - {self.app_name}"
+
+    def save(self, *args, **kwargs):
+        """Ensure only one instance exists (singleton pattern)"""
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def get_settings(cls):
+        """Get or create the singleton settings instance"""
+        obj, created = cls.objects.get_or_create(pk=1)
+        return obj
+
+
+class RowMetadata(models.Model):
+    """
+    Stores metadata for individual rows in dynamic tables.
+    Used to track state like confirmed droplists, locked fields, etc.
+    """
+    table_name = models.CharField(
+        max_length=100,
+        db_index=True,
+        verbose_name=_("Table Name"),
+        help_text=_("Name of the table this metadata belongs to")
+    )
+
+    row_id = models.IntegerField(
+        db_index=True,
+        verbose_name=_("Row ID"),
+        help_text=_("ID of the row in the table")
+    )
+
+    metadata = models.JSONField(
+        default=dict,
+        verbose_name=_("Metadata"),
+        help_text=_("JSON metadata for the row (e.g., confirmed_droplists: {column_name: true})")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'row_metadata'
+        verbose_name = _("Row Metadata")
+        verbose_name_plural = _("Row Metadata")
+        unique_together = [['table_name', 'row_id']]
+        indexes = [
+            models.Index(fields=['table_name', 'row_id']),
+        ]
+
+    def __str__(self):
+        return f"Metadata for {self.table_name} row {self.row_id}"
+
+
+class SharedTableGroup(models.Model):
+    """
+    Groups multiple TableMetadata instances to share the same database table.
+    Enables multiple pages to use the same underlying data with different views/behaviors.
+    """
+    group_name = models.CharField(
+        max_length=200,
+        verbose_name=_("Group Name"),
+        help_text=_("Descriptive name for this shared table group (e.g., 'Kayıt İşlemleri Ortak')")
+    )
+
+    shared_db_table_name = models.CharField(
+        max_length=100,
+        unique=True,
+        db_index=True,
+        verbose_name=_("Shared DB Table Name"),
+        help_text=_("Physical database table name that all tables in this group share")
+    )
+
+    database_alias = models.CharField(
+        max_length=50,
+        default='default',
+        verbose_name=_("Database Alias"),
+        help_text=_("Which database this shared table exists in")
+    )
+
+    description = models.TextField(
+        blank=True,
+        verbose_name=_("Description"),
+        help_text=_("Optional description of what this shared table group is for")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'shared_table_group'
+        verbose_name = _("Shared Table Group")
+        verbose_name_plural = _("Shared Table Groups")
+        ordering = ['group_name']
+
+    def __str__(self):
+        return f"{self.group_name} ({self.shared_db_table_name})"
+
+
+class ColumnOverride(models.Model):
+    """
+    Per-table column behavior overrides for shared tables.
+    Allows the same column to behave differently in different table contexts.
+    """
+    table = models.ForeignKey(
+        'TableMetadata',
+        on_delete=models.CASCADE,
+        related_name='column_overrides',
+        verbose_name=_("Table"),
+        help_text=_("Which table this override applies to")
+    )
+
+    column = models.ForeignKey(
+        'ColumnMetadata',
+        on_delete=models.CASCADE,
+        related_name='overrides',
+        verbose_name=_("Column"),
+        help_text=_("Which column to override")
+    )
+
+    # Visibility Overrides
+    is_visible_in_table = models.BooleanField(
+        null=True,
+        blank=True,
+        verbose_name=_("Visible in Table Override"),
+        help_text=_("Override column visibility in table view (null = use default)")
+    )
+
+    is_visible_in_form = models.BooleanField(
+        null=True,
+        blank=True,
+        verbose_name=_("Visible in Form Override"),
+        help_text=_("Override column visibility in form view (null = use default)")
+    )
+
+    # Editability Overrides
+    is_editable = models.BooleanField(
+        null=True,
+        blank=True,
+        verbose_name=_("Editable Override"),
+        help_text=_("Override column editability (null = use default)")
+    )
+
+    # Dropdown Behavior Overrides
+    dropdown_locked = models.BooleanField(
+        null=True,
+        blank=True,
+        verbose_name=_("Dropdown Locked Override"),
+        help_text=_("Override dropdown lock state (null = use default)")
+    )
+
+    # Status Filter Conditions
+    status_filter_conditions = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Status Filter Conditions"),
+        help_text=_("Filter records by status in this table. Format: [{'column': 'status', 'operator': '==', 'value': 'Aktif'}]")
+    )
+
+    # Display Name Override
+    display_name_override = models.CharField(
+        max_length=200,
+        blank=True,
+        null=True,
+        verbose_name=_("Display Name Override"),
+        help_text=_("Override column display name for this table (null = use default)")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'column_override'
+        verbose_name = _("Column Override")
+        verbose_name_plural = _("Column Overrides")
+        unique_together = ['table', 'column']
+        ordering = ['table', 'column']
+
+    def __str__(self):
+        return f"{self.table.display_name} → {self.column.column_name} override"
+
+
+class FieldMetadata(models.Model):
+    """
+    Reusable input field definitions that can be used across multiple dialogs and pages.
+    Manages all input field configurations centrally.
+    """
+    # Basic Information
+    field_name = models.CharField(
+        max_length=100,
+        unique=True,
+        db_index=True,
+        verbose_name=_("Field Name"),
+        help_text=_("Unique identifier for this field (e.g., 'customer_name', 'order_date')")
+    )
+
+    integration_id = models.CharField(
+        max_length=200,
+        unique=True,
+        blank=True,
+        null=True,
+        db_index=True,
+        verbose_name=_("Integration ID"),
+        help_text=_("Unique ID for integration mapping (auto-generated: FLD_{field_name})")
+    )
+
+    display_name = models.CharField(
+        max_length=200,
+        verbose_name=_("Display Name"),
+        help_text=_("User-friendly label shown in forms")
+    )
+
+    description = models.TextField(
+        blank=True,
+        verbose_name=_("Description"),
+        help_text=_("Optional description of what this field is for")
+    )
+
+    # Field Type
+    FIELD_TYPE_CHOICES = [
+        ('text', 'Text'),
+        ('textarea', 'Text Area'),
+        ('number', 'Number'),
+        ('email', 'Email'),
+        ('password', 'Password'),
+        ('date', 'Date'),
+        ('datetime', 'Date Time'),
+        ('select', 'Select Dropdown'),
+        ('select_int', 'Select Dropdown (Integer)'),
+        ('select_str', 'Select Dropdown (String)'),
+        ('multiselect', 'Multi-Select'),
+        ('checkbox', 'Checkbox'),
+        ('radio', 'Radio Buttons'),
+        ('file', 'File Upload'),
+        ('color', 'Color Picker'),
+    ]
+
+    field_type = models.CharField(
+        max_length=50,
+        choices=FIELD_TYPE_CHOICES,
+        default='text',
+        verbose_name=_("Field Type"),
+        help_text=_("Type of input field")
+    )
+
+    # Relationships
+    table = models.ForeignKey(
+        'TableMetadata',
+        on_delete=models.CASCADE,
+        related_name='fields',
+        null=True,
+        blank=True,
+        verbose_name=_("Table"),
+        help_text=_("Which table/page this field belongs to")
+    )
+
+    target_column = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        verbose_name=_("Target Column"),
+        help_text=_("Which table column this field writes data to")
+    )
+
+    dialogs = models.ManyToManyField(
+        'DialogMetadata',
+        related_name='dialog_fields',
+        blank=True,
+        verbose_name=_("Used in Dialogs"),
+        help_text=_("Which dialogs use this field")
+    )
+
+    # Validation Rules
+    is_required = models.BooleanField(
+        default=False,
+        verbose_name=_("Required"),
+        help_text=_("Is this field mandatory?")
+    )
+
+    validation_regex = models.CharField(
+        max_length=500,
+        blank=True,
+        null=True,
+        verbose_name=_("Validation Regex"),
+        help_text=_("Regular expression for validation")
+    )
+
+    default_value = models.CharField(
+        max_length=500,
+        blank=True,
+        null=True,
+        verbose_name=_("Default Value"),
+        help_text=_("Default value for this field")
+    )
+
+    min_length = models.IntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_("Min Length"),
+        help_text=_("Minimum character length (for text fields)")
+    )
+
+    max_length = models.IntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_("Max Length"),
+        help_text=_("Maximum character length (for text fields)")
+    )
+
+    min_value = models.DecimalField(
+        max_digits=20,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        verbose_name=_("Min Value"),
+        help_text=_("Minimum value (for number fields)")
+    )
+
+    max_value = models.DecimalField(
+        max_digits=20,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        verbose_name=_("Max Value"),
+        help_text=_("Maximum value (for number fields)")
+    )
+
+    # UI Configuration
+    placeholder = models.CharField(
+        max_length=200,
+        blank=True,
+        verbose_name=_("Placeholder"),
+        help_text=_("Placeholder text shown in empty field")
+    )
+
+    help_text = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name=_("Help Text"),
+        help_text=_("Additional help text shown below field")
+    )
+
+    input_width = models.CharField(
+        max_length=20,
+        choices=[
+            ('full', 'Full Width'),
+            ('half', 'Half Width'),
+            ('third', 'Third Width'),
+            ('quarter', 'Quarter Width'),
+        ],
+        default='full',
+        verbose_name=_("Input Width"),
+        help_text=_("Width of the input field in forms")
+    )
+
+    order = models.IntegerField(
+        default=0,
+        verbose_name=_("Order"),
+        help_text=_("Display order in forms")
+    )
+
+    # Options for Select/Radio/Checkbox fields
+    options = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Options"),
+        help_text=_("Options for select/radio/checkbox fields (JSON array)")
+    )
+
+    # PDF File Configuration (for field_type='file')
+    pdf_storage_path = models.CharField(
+        max_length=500,
+        blank=True,
+        null=True,
+        verbose_name=_("PDF Storage Path"),
+        help_text=_("Folder path where PDF files will be stored (e.g., /home/user/project/pdfs/)")
+    )
+
+    pdf_filename_fields = models.JSONField(
+        blank=True,
+        null=True,
+        default=list,
+        verbose_name=_("PDF Filename Fields"),
+        help_text=_("List of form field names to include in PDF filename (e.g., ['plaka_1', 'tarih'])")
+    )
+
+    # Metadata
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_("Active"),
+        help_text=_("Is this field currently active?")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'field_metadata'
+        verbose_name = _("Field Metadata")
+        verbose_name_plural = _("Field Metadata")
+        ordering = ['order', 'field_name']
+
+    def __str__(self):
+        return f"{self.display_name} ({self.field_name})"
+
+    def save(self, *args, **kwargs):
+        """Auto-generate integration_id if not provided"""
+        if not self.integration_id:
+            self.integration_id = f"FLD_{self.field_name}"
+        super().save(*args, **kwargs)
+
+
+# ==================== REPORT MANAGEMENT MODELS ====================
+
+class ReportMetadata(models.Model):
+    """
+    Defines metadata for user-created reports.
+    Stores report configuration including columns, JOINs, filters, and display settings.
+    """
+
+    # Basic Information
+    name = models.CharField(
+        max_length=200,
+        verbose_name=_("Report Name"),
+        help_text=_("User-friendly name for the report")
+    )
+
+    description = models.TextField(
+        blank=True,
+        null=True,
+        verbose_name=_("Description"),
+        help_text=_("What this report shows")
+    )
+
+    # Data Source Configuration
+    base_table = models.ForeignKey(
+        'TableMetadata',
+        on_delete=models.CASCADE,
+        related_name='base_reports',
+        verbose_name=_("Base Table"),
+        help_text=_("Primary table for the report")
+    )
+
+    # Column Selection (JSONField with column names and display settings)
+    selected_columns = models.JSONField(
+        default=list,
+        verbose_name=_("Selected Columns"),
+        help_text=_("List of columns to include: [{'column': 'name', 'display_name': 'Ad', 'aggregation': 'count'}]")
+    )
+
+    # Visualization Parameters (X/Y Axis for charts)
+    x_axis_column = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        verbose_name=_("X Axis Column"),
+        help_text=_("Column for X axis (category/date) in charts")
+    )
+
+    y_axis_columns = models.JSONField(
+        default=list,
+        blank=True,
+        null=True,
+        verbose_name=_("Y Axis Columns"),
+        help_text=_("List of columns for Y axis (values) in charts: ['price', 'quantity']")
+    )
+
+    # Display Configuration
+    display_mode = models.CharField(
+        max_length=20,
+        choices=[
+            ('table', 'Table Only'),
+            ('chart', 'Chart Only'),
+            ('both', 'Table + Chart'),
+        ],
+        default='table',
+        verbose_name=_("Display Mode"),
+        help_text=_("How to display results")
+    )
+
+    chart_type = models.CharField(
+        max_length=20,
+        choices=[
+            ('bar', 'Bar Chart'),
+            ('line', 'Line Chart'),
+            ('pie', 'Pie Chart'),
+            ('doughnut', 'Doughnut Chart'),
+        ],
+        blank=True,
+        null=True,
+        verbose_name=_("Chart Type"),
+        help_text=_("Type of chart to display")
+    )
+
+    # Sorting
+    order_direction = models.CharField(
+        max_length=4,
+        choices=[
+            ('asc', 'Ascending'),
+            ('desc', 'Descending'),
+        ],
+        default='asc',
+        verbose_name=_("Order Direction")
+    )
+
+    # Metadata
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='created_reports',
+        verbose_name=_("Created By")
+    )
+
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_("Active")
+    )
+
+    show_on_dashboard = models.BooleanField(
+        default=False,
+        verbose_name=_("Show on Dashboard"),
+        help_text=_("Display this report on the main dashboard")
+    )
+
+    execution_count = models.IntegerField(
+        default=0,
+        verbose_name=_("Execution Count"),
+        help_text=_("Number of times this report has been run")
+    )
+
+    last_executed_at = models.DateTimeField(
+        blank=True,
+        null=True,
+        verbose_name=_("Last Executed At")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'report_metadata'
+        verbose_name = _("Report")
+        verbose_name_plural = _("Reports")
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.name
+
+
+class ReportJoin(models.Model):
+    """
+    Defines table JOIN relationships for reports.
+    Allows combining data from multiple tables.
+    """
+
+    report = models.ForeignKey(
+        'ReportMetadata',
+        on_delete=models.CASCADE,
+        related_name='joins',
+        verbose_name=_("Report")
+    )
+
+    join_table = models.ForeignKey(
+        'TableMetadata',
+        on_delete=models.CASCADE,
+        related_name='report_joins',
+        verbose_name=_("Join Table"),
+        help_text=_("Table to join with")
+    )
+
+    join_type = models.CharField(
+        max_length=20,
+        choices=[
+            ('inner', 'INNER JOIN'),
+            ('left', 'LEFT JOIN'),
+            ('right', 'RIGHT JOIN'),
+        ],
+        default='left',
+        verbose_name=_("Join Type")
+    )
+
+    # Join condition: base_table.column = join_table.column
+    base_column = models.CharField(
+        max_length=100,
+        verbose_name=_("Base Table Column"),
+        help_text=_("Column from base table for JOIN condition")
+    )
+
+    join_column = models.CharField(
+        max_length=100,
+        verbose_name=_("Join Table Column"),
+        help_text=_("Column from join table for JOIN condition")
+    )
+
+    order = models.IntegerField(
+        default=0,
+        verbose_name=_("Order"),
+        help_text=_("Order of JOIN operations")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'report_join'
+        verbose_name = _("Report Join")
+        verbose_name_plural = _("Report Joins")
+        ordering = ['report', 'order']
+
+    def __str__(self):
+        return f"{self.report.name} - {self.join_type} {self.join_table.display_name}"
+
+
+class ReportParameter(models.Model):
+    """
+    Defines dynamic parameters/filters for reports.
+    Users can set values when running the report.
+    """
+
+    report = models.ForeignKey(
+        'ReportMetadata',
+        on_delete=models.CASCADE,
+        related_name='parameters',
+        verbose_name=_("Report")
+    )
+
+    parameter_name = models.CharField(
+        max_length=100,
+        verbose_name=_("Parameter Name"),
+        help_text=_("Internal name for this parameter")
+    )
+
+    display_name = models.CharField(
+        max_length=200,
+        verbose_name=_("Display Name"),
+        help_text=_("Label shown to user")
+    )
+
+    parameter_type = models.CharField(
+        max_length=20,
+        choices=[
+            ('date', 'Date'),
+            ('date_range', 'Date Range'),
+            ('text', 'Text Input'),
+            ('number', 'Number'),
+            ('dropdown', 'Dropdown'),
+        ],
+        verbose_name=_("Parameter Type")
+    )
+
+    # Column to filter
+    target_column = models.CharField(
+        max_length=100,
+        verbose_name=_("Target Column"),
+        help_text=_("Which column this parameter filters")
+    )
+
+    # Filter operator
+    operator = models.CharField(
+        max_length=20,
+        choices=[
+            ('eq', 'Equals (=)'),
+            ('ne', 'Not Equals (!=)'),
+            ('gt', 'Greater Than (>)'),
+            ('gte', 'Greater Than or Equal (>=)'),
+            ('lt', 'Less Than (<)'),
+            ('lte', 'Less Than or Equal (<=)'),
+            ('like', 'Contains (LIKE)'),
+            ('in', 'In List (IN)'),
+            ('between', 'Between (for date ranges)'),
+        ],
+        default='eq',
+        verbose_name=_("Operator")
+    )
+
+    # Default value
+    default_value = models.CharField(
+        max_length=500,
+        blank=True,
+        null=True,
+        verbose_name=_("Default Value")
+    )
+
+    # Dropdown options (for parameter_type='dropdown')
+    dropdown_options = models.JSONField(
+        blank=True,
+        null=True,
+        verbose_name=_("Dropdown Options"),
+        help_text=_("Options for dropdown: [{'value': '1', 'label': 'Active'}]")
+    )
+
+    is_required = models.BooleanField(
+        default=False,
+        verbose_name=_("Required")
+    )
+
+    order = models.IntegerField(
+        default=0,
+        verbose_name=_("Order")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'report_parameter'
+        verbose_name = _("Report Parameter")
+        verbose_name_plural = _("Report Parameters")
+        ordering = ['report', 'order']
+
+    def __str__(self):
+        return f"{self.report.name} - {self.display_name}"
+
+
+class SMTPSettings(models.Model):
+    """
+    SMTP Email Configuration Settings
+    Singleton model - only one instance should exist
+    """
+    smtp_host = models.CharField(
+        max_length=255,
+        verbose_name=_("SMTP Host"),
+        help_text=_("SMTP server hostname (e.g., smtp.gmail.com)")
+    )
+
+    smtp_port = models.IntegerField(
+        default=587,
+        verbose_name=_("SMTP Port"),
+        help_text=_("SMTP server port (usually 587 for TLS, 465 for SSL, 25 for plain)")
+    )
+
+    smtp_username = models.CharField(
+        max_length=255,
+        verbose_name=_("SMTP Username"),
+        help_text=_("Email address or username for authentication")
+    )
+
+    smtp_password = models.CharField(
+        max_length=255,
+        verbose_name=_("SMTP Password"),
+        help_text=_("Password for SMTP authentication")
+    )
+
+    use_tls = models.BooleanField(
+        default=True,
+        verbose_name=_("Use TLS"),
+        help_text=_("Use TLS encryption (recommended for port 587)")
+    )
+
+    use_ssl = models.BooleanField(
+        default=False,
+        verbose_name=_("Use SSL"),
+        help_text=_("Use SSL encryption (recommended for port 465)")
+    )
+
+    from_email = models.EmailField(
+        verbose_name=_("From Email"),
+        help_text=_("Default 'From' email address for outgoing emails")
+    )
+
+    from_name = models.CharField(
+        max_length=255,
+        blank=True,
+        verbose_name=_("From Name"),
+        help_text=_("Display name for outgoing emails")
+    )
+
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_("Active"),
+        help_text=_("Enable/disable SMTP email sending")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'smtp_settings'
+        verbose_name = _("SMTP Settings")
+        verbose_name_plural = _("SMTP Settings")
+
+    def __str__(self):
+        return f"SMTP: {self.smtp_host}:{self.smtp_port}"
+
+    def save(self, *args, **kwargs):
+        """Ensure only one instance exists (singleton pattern) and clean data"""
+        self.pk = 1
+
+        # Clean string fields to remove non-ASCII characters and whitespace
+        if self.smtp_host:
+            self.smtp_host = self.smtp_host.strip().encode('ascii', 'ignore').decode('ascii')
+        if self.smtp_username:
+            self.smtp_username = self.smtp_username.strip().encode('ascii', 'ignore').decode('ascii')
+        if self.smtp_password:
+            self.smtp_password = self.smtp_password.strip().encode('ascii', 'ignore').decode('ascii')
+        if self.from_email:
+            self.from_email = self.from_email.strip()
+        if self.from_name:
+            self.from_name = self.from_name.strip()
+
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls):
+        """Load the singleton instance"""
+        obj, created = cls.objects.get_or_create(pk=1)
+        return obj
+
+
+class EmailTemplate(models.Model):
+    """
+    Email Template Configuration
+    Stores email templates with scheduling options
+    """
+    SCHEDULE_TYPE_CHOICES = [
+        ('one_time', _('One Time')),
+        ('recurring', _('Recurring')),
+    ]
+
+    INTERVAL_CHOICES = [
+        ('hourly', _('Every Hour')),
+        ('daily', _('Daily')),
+        ('weekly', _('Weekly')),
+        ('monthly', _('Monthly')),
+    ]
+
+    name = models.CharField(
+        max_length=255,
+        verbose_name=_("Template Name"),
+        help_text=_("Name for this email template")
+    )
+
+    recipients = models.JSONField(
+        default=list,
+        verbose_name=_("Recipients"),
+        help_text=_("List of email addresses to send to")
+    )
+
+    cc_recipients = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("CC Recipients"),
+        help_text=_("List of email addresses to CC")
+    )
+
+    subject = models.CharField(
+        max_length=500,
+        verbose_name=_("Subject"),
+        help_text=_("Email subject line")
+    )
+
+    body = models.TextField(
+        verbose_name=_("Body"),
+        help_text=_("Email body content (HTML supported)")
+    )
+
+    attachments = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("Attachments"),
+        help_text=_("List of file paths to attach")
+    )
+
+    schedule_type = models.CharField(
+        max_length=20,
+        choices=SCHEDULE_TYPE_CHOICES,
+        default='one_time',
+        verbose_name=_("Schedule Type")
+    )
+
+    schedule_interval = models.CharField(
+        max_length=20,
+        choices=INTERVAL_CHOICES,
+        blank=True,
+        null=True,
+        verbose_name=_("Schedule Interval"),
+        help_text=_("For recurring emails")
+    )
+
+    schedule_time = models.TimeField(
+        blank=True,
+        null=True,
+        verbose_name=_("Schedule Time"),
+        help_text=_("Time of day to send (for daily/weekly/monthly)")
+    )
+
+    next_send_date = models.DateTimeField(
+        blank=True,
+        null=True,
+        verbose_name=_("Next Send Date"),
+        help_text=_("When to send the next email")
+    )
+
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_("Active"),
+        help_text=_("Enable/disable this email template")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'email_templates'
+        verbose_name = _("Email Template")
+        verbose_name_plural = _("Email Templates")
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.name
+
+
+class EmailLog(models.Model):
+    """
+    Email Send Log
+    Records all sent emails with status
+    """
+    STATUS_CHOICES = [
+        ('success', _('Success')),
+        ('failed', _('Failed')),
+        ('pending', _('Pending')),
+    ]
+
+    template = models.ForeignKey(
+        EmailTemplate,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='logs',
+        verbose_name=_("Template")
+    )
+
+    recipients = models.JSONField(
+        default=list,
+        verbose_name=_("Recipients")
+    )
+
+    cc_recipients = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("CC Recipients")
+    )
+
+    subject = models.CharField(
+        max_length=500,
+        verbose_name=_("Subject")
+    )
+
+    body = models.TextField(
+        verbose_name=_("Body")
+    )
+
+    attachments = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("Attachments")
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default='pending',
+        verbose_name=_("Status")
+    )
+
+    error_message = models.TextField(
+        blank=True,
+        null=True,
+        verbose_name=_("Error Message"),
+        help_text=_("Error details if send failed")
+    )
+
+    sent_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'email_logs'
+        verbose_name = _("Email Log")
+        verbose_name_plural = _("Email Logs")
+        ordering = ['-sent_at']
+
+    def __str__(self):
+        return f"{self.subject} - {self.status} ({self.sent_at})"
+
+
+class IntegrationConfig(models.Model):
+    """
+    Integration Configuration
+    Defines webhook integrations that receive JSON data from external sources
+    and write to database tables using complex matching rules
+    """
+    name = models.CharField(
+        max_length=255,
+        verbose_name=_("Integration Name"),
+        help_text=_("Descriptive name for this integration")
+    )
+
+    description = models.TextField(
+        blank=True,
+        verbose_name=_("Description"),
+        help_text=_("What this integration does")
+    )
+
+    webhook_token = models.CharField(
+        max_length=255,
+        unique=True,
+        verbose_name=_("Webhook Token"),
+        help_text=_("Unique token for authenticating webhook calls")
+    )
+
+    target_table = models.CharField(
+        max_length=255,
+        verbose_name=_("Target Table"),
+        help_text=_("Database table name to write data (e.g., 'shipments')")
+    )
+
+    target_model = models.CharField(
+        max_length=255,
+        verbose_name=_("Target Model"),
+        help_text=_("Django model name (e.g., 'Shipment')")
+    )
+
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_("Active"),
+        help_text=_("Enable/disable this integration")
+    )
+
+    # Field mapping: {json_field: db_field}
+    field_mapping = models.JSONField(
+        default=dict,
+        verbose_name=_("Field Mapping"),
+        help_text=_("Map JSON fields to database fields: {\"json_field\": \"db_field\"}")
+    )
+
+    # Field transformations: {field: [transformations]}
+    field_transformations = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name=_("Field Transformations"),
+        help_text=_("Auto transformations: {\"field\": [\"trim\", \"lowercase\", \"remove_spaces\"]}")
+    )
+
+    # Matching rules configuration
+    matching_strategy = models.CharField(
+        max_length=20,
+        choices=[
+            ('best_match', _('Best Match (highest score)')),
+            ('first_match', _('First Match')),
+            ('all_matches', _('All Matches')),
+        ],
+        default='best_match',
+        verbose_name=_("Matching Strategy"),
+        help_text=_("What to do when multiple records match")
+    )
+
+    on_no_match = models.CharField(
+        max_length=20,
+        choices=[
+            ('log_error', _('Log Error')),
+            ('create_new', _('Create New Record')),
+            ('ignore', _('Ignore')),
+        ],
+        default='log_error',
+        verbose_name=_("On No Match"),
+        help_text=_("Action when no matching record found")
+    )
+
+    on_multiple_matches = models.CharField(
+        max_length=20,
+        choices=[
+            ('update_best', _('Update Best Match')),
+            ('update_all', _('Update All')),
+            ('log_error', _('Log Error')),
+        ],
+        default='update_best',
+        verbose_name=_("On Multiple Matches"),
+        help_text=_("Action when multiple records match")
+    )
+
+    time_tolerance_minutes = models.IntegerField(
+        default=240,
+        verbose_name=_("Time Tolerance (minutes)"),
+        help_text=_("Time difference tolerance for time-based matching (default: 240 = 4 hours)")
+    )
+
+    # Statistics
+    total_calls = models.IntegerField(default=0, verbose_name=_("Total Calls"))
+    successful_calls = models.IntegerField(default=0, verbose_name=_("Successful Calls"))
+    failed_calls = models.IntegerField(default=0, verbose_name=_("Failed Calls"))
+    last_call_at = models.DateTimeField(null=True, blank=True, verbose_name=_("Last Call"))
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'integration_configs'
+        verbose_name = _("Integration Configuration")
+        verbose_name_plural = _("Integration Configurations")
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.name
+
+    def generate_webhook_url(self, request=None):
+        """Generate the full webhook URL"""
+        if request:
+            return request.build_absolute_uri(f'/api/integrations/webhook/{self.webhook_token}/')
+        return f'/api/integrations/webhook/{self.webhook_token}/'
+
+
+class IntegrationRule(models.Model):
+    """
+    Integration Matching and Update Rules
+    Defines conditions for finding matching records and what fields to update
+    """
+    OPERATOR_CHOICES = [
+        ('equals', _('Equals (=)')),
+        ('not_equals', _('Not Equals (!=)')),
+        ('greater_than', _('Greater Than (>)')),
+        ('less_than', _('Less Than (<)')),
+        ('greater_equal', _('Greater or Equal (>=)')),
+        ('less_equal', _('Less or Equal (<=)')),
+        ('between', _('Between')),
+        ('contains', _('Contains')),
+        ('starts_with', _('Starts With')),
+        ('ends_with', _('Ends With')),
+        ('regex', _('Regex Match')),
+        ('is_null', _('Is NULL')),
+        ('is_not_null', _('Is Not NULL')),
+        ('time_diff', _('Time Difference')),
+    ]
+
+    integration = models.ForeignKey(
+        IntegrationConfig,
+        on_delete=models.CASCADE,
+        related_name='rules',
+        verbose_name=_("Integration")
+    )
+
+    rule_type = models.CharField(
+        max_length=20,
+        choices=[
+            ('matching', _('Matching Rule')),
+            ('update', _('Update Rule')),
+        ],
+        verbose_name=_("Rule Type"),
+        help_text=_("Matching rules find records, Update rules define what to update")
+    )
+
+    # For grouping rules with AND/OR logic
+    group_id = models.IntegerField(
+        default=0,
+        verbose_name=_("Group ID"),
+        help_text=_("Rules with same group_id are grouped together")
+    )
+
+    group_operator = models.CharField(
+        max_length=5,
+        choices=[
+            ('AND', 'AND'),
+            ('OR', 'OR'),
+        ],
+        default='AND',
+        verbose_name=_("Group Operator"),
+        help_text=_("How to combine with other rules in same group")
+    )
+
+    # Matching condition
+    source_field = models.CharField(
+        max_length=255,
+        verbose_name=_("Source Field"),
+        help_text=_("Field from incoming JSON data")
+    )
+
+    target_field = models.CharField(
+        max_length=255,
+        verbose_name=_("Target Field"),
+        help_text=_("Database field to compare/update")
+    )
+
+    operator = models.CharField(
+        max_length=20,
+        choices=OPERATOR_CHOICES,
+        verbose_name=_("Operator"),
+        help_text=_("Comparison operator")
+    )
+
+    # For operators that need extra values (BETWEEN, time_diff)
+    compare_value = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name=_("Compare Value"),
+        help_text=_("Value to compare against (for some operators)")
+    )
+
+    # Rule weight for scoring (higher = more important)
+    weight = models.IntegerField(
+        default=1,
+        verbose_name=_("Weight"),
+        help_text=_("Importance of this rule for match scoring (1-10)")
+    )
+
+    # Whether this rule is required for a match
+    is_required = models.BooleanField(
+        default=False,
+        verbose_name=_("Required"),
+        help_text=_("If true, record MUST match this rule")
+    )
+
+    # Field transformations before comparison
+    apply_transformations = models.BooleanField(
+        default=True,
+        verbose_name=_("Apply Transformations"),
+        help_text=_("Apply field transformations before matching")
+    )
+
+    order = models.IntegerField(
+        default=0,
+        verbose_name=_("Order"),
+        help_text=_("Execution order")
+    )
+
+    class Meta:
+        db_table = 'integration_rules'
+        verbose_name = _("Integration Rule")
+        verbose_name_plural = _("Integration Rules")
+        ordering = ['integration', 'order', 'group_id']
+
+    def __str__(self):
+        return f"{self.integration.name} - {self.source_field} {self.operator} {self.target_field}"
+
+
+class IntegrationLog(models.Model):
+    """
+    Integration Webhook Call Log
+    Records all webhook calls and processing results
+    """
+    STATUS_CHOICES = [
+        ('success', _('Success')),
+        ('partial', _('Partial Success')),
+        ('failed', _('Failed')),
+        ('no_match', _('No Match Found')),
+        ('multiple_matches', _('Multiple Matches')),
+    ]
+
+    integration = models.ForeignKey(
+        IntegrationConfig,
+        on_delete=models.CASCADE,
+        related_name='logs',
+        verbose_name=_("Integration")
+    )
+
+    # Incoming data
+    payload = models.JSONField(
+        verbose_name=_("Payload"),
+        help_text=_("Incoming JSON data")
+    )
+
+    # Processing results
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        verbose_name=_("Status")
+    )
+
+    matched_records = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("Matched Records"),
+        help_text=_("List of matched record IDs with scores")
+    )
+
+    updated_records = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("Updated Records"),
+        help_text=_("List of updated record IDs")
+    )
+
+    match_score = models.FloatField(
+        null=True,
+        blank=True,
+        verbose_name=_("Match Score"),
+        help_text=_("Best match score (0-100)")
+    )
+
+    error_message = models.TextField(
+        blank=True,
+        verbose_name=_("Error Message"),
+        help_text=_("Error details if processing failed")
+    )
+
+    processing_time_ms = models.IntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_("Processing Time (ms)"),
+        help_text=_("Time taken to process this webhook call")
+    )
+
+    # Request metadata
+    source_ip = models.GenericIPAddressField(
+        null=True,
+        blank=True,
+        verbose_name=_("Source IP")
+    )
+
+    user_agent = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name=_("User Agent")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'integration_logs'
+        verbose_name = _("Integration Log")
+        verbose_name_plural = _("Integration Logs")
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['-created_at']),
+            models.Index(fields=['integration', '-created_at']),
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        return f"{self.integration.name} - {self.status} ({self.created_at})"
