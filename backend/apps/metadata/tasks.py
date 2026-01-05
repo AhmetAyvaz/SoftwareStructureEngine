@@ -291,3 +291,184 @@ def refresh_all_integrations():
                 execute_table_integration(integration)
             except Exception as e:
                 logger.error(f"Error refreshing integration {integration.name}: {str(e)}")
+
+
+# ============================================================================
+# TABLE MATCHING TASKS
+# Periodic and event-based matching tasks
+# ============================================================================
+
+@shared_task(bind=True, max_retries=3)
+def execute_table_matching_periodic(self):
+    """
+    Periodic task that executes table-to-table matching
+    Runs based on each config's periodic_interval_minutes setting
+
+    This task:
+    1. Finds all active TableMatchingConfig with periodic_matching_enabled=True
+    2. Checks if their interval has elapsed since last_execution
+    3. Executes matching for pending (NULL) records
+    """
+    from apps.metadata.models import TableMatchingConfig
+    from apps.metadata.table_matching_engine import TableMatchingEngine
+
+    logger.info("🔄 Starting periodic table matching execution...")
+
+    # Get all active configs with periodic matching enabled
+    configs = TableMatchingConfig.objects.filter(
+        is_active=True,
+        periodic_matching_enabled=True
+    ).select_related('target_table')
+
+    executed_count = 0
+    error_count = 0
+    total_matched = 0
+
+    for config in configs:
+        try:
+            # Check if it's time to execute
+            now = timezone.now()
+            should_execute = False
+
+            if config.last_execution is None:
+                should_execute = True
+            elif config.periodic_interval_minutes:
+                time_since_last = (now - config.last_execution).total_seconds() / 60
+                should_execute = time_since_last >= config.periodic_interval_minutes
+
+            if not should_execute:
+                continue
+
+            logger.info(f"⏰ Executing table matching: {config.name} (ID: {config.id})")
+
+            # Execute matching for pending records
+            engine = TableMatchingEngine(config)
+            result = engine.match_pending_records(limit=100)  # Process 100 records at a time
+
+            executed_count += 1
+            total_matched += result.get('successful', 0)
+
+            logger.info(
+                f"   ✓ Processed {result.get('total_processed', 0)} records, "
+                f"matched {result.get('successful', 0)}, "
+                f"failed {result.get('failed', 0)}"
+            )
+
+        except Exception as e:
+            error_count += 1
+            logger.error(f"❌ Error executing table matching {config.name}: {str(e)}")
+
+    logger.info(
+        f"✅ Periodic table matching complete. "
+        f"Executed: {executed_count}, Matched: {total_matched}, Errors: {error_count}"
+    )
+
+    return {
+        'executed': executed_count,
+        'total_matched': total_matched,
+        'errors': error_count,
+        'total_checked': configs.count()
+    }
+
+
+@shared_task
+def execute_table_matching_for_record(config_id, target_record_id, triggered_by='new_record'):
+    """
+    Execute table matching for a specific target record
+    Used when:
+    - New record is created (trigger_on_new_record=True)
+    - Record is updated (trigger_on_update=True)
+    - Page is refreshed (trigger_on_page_refresh=True)
+    - Manual trigger from UI
+
+    Args:
+        config_id: ID of TableMatchingConfig
+        target_record_id: ID of the record in target table
+        triggered_by: 'new_record', 'update', 'page_refresh', 'manual'
+    """
+    from apps.metadata.models import TableMatchingConfig
+    from apps.metadata.table_matching_engine import TableMatchingEngine
+
+    try:
+        config = TableMatchingConfig.objects.select_related('target_table').get(id=config_id)
+
+        if not config.is_active:
+            logger.info(f"⏭️ Config {config.name} is not active, skipping")
+            return {'status': 'skipped', 'reason': 'config_inactive'}
+
+        # Check if auto-match is enabled
+        if not config.auto_match_enabled:
+            logger.info(f"⏭️ Auto-match disabled for {config.name}, skipping")
+            return {'status': 'skipped', 'reason': 'auto_match_disabled'}
+
+        # Check trigger settings
+        if triggered_by == 'new_record' and not config.trigger_on_new_record:
+            return {'status': 'skipped', 'reason': 'trigger_disabled'}
+        elif triggered_by == 'update' and not config.trigger_on_update:
+            return {'status': 'skipped', 'reason': 'trigger_disabled'}
+        elif triggered_by == 'page_refresh' and not config.trigger_on_page_refresh:
+            return {'status': 'skipped', 'reason': 'trigger_disabled'}
+
+        logger.info(f"🎯 Matching record {target_record_id} for config {config.name} (triggered by: {triggered_by})")
+
+        engine = TableMatchingEngine(config)
+        result = engine.match_target_record(
+            target_record_id=target_record_id,
+            triggered_by=triggered_by
+        )
+
+        logger.info(f"✓ Matching result: {result['status']}")
+        return result
+
+    except TableMatchingConfig.DoesNotExist:
+        logger.error(f"Config {config_id} not found")
+        return {'status': 'error', 'error': 'config_not_found'}
+    except Exception as e:
+        logger.error(f"Error executing table matching for record: {str(e)}")
+        return {'status': 'error', 'error': str(e)}
+
+
+@shared_task
+def execute_all_table_matchings():
+    """
+    Manually execute all active table matching configs
+    Useful for admin panel "Match All" button
+    """
+    from apps.metadata.models import TableMatchingConfig
+    from apps.metadata.table_matching_engine import TableMatchingEngine
+
+    logger.info("🔄 Executing all table matchings manually...")
+
+    configs = TableMatchingConfig.objects.filter(is_active=True)
+    total_processed = 0
+    total_matched = 0
+    errors = []
+
+    for config in configs:
+        try:
+            engine = TableMatchingEngine(config)
+            result = engine.match_pending_records(limit=1000)
+
+            total_processed += result.get('total_processed', 0)
+            total_matched += result.get('successful', 0)
+
+            logger.info(
+                f"✓ {config.name}: processed {result.get('total_processed', 0)}, "
+                f"matched {result.get('successful', 0)}"
+            )
+
+        except Exception as e:
+            error_msg = f"{config.name}: {str(e)}"
+            errors.append(error_msg)
+            logger.error(f"❌ {error_msg}")
+
+    logger.info(
+        f"✅ Manual matching complete. "
+        f"Processed: {total_processed}, Matched: {total_matched}, Errors: {len(errors)}"
+    )
+
+    return {
+        'total_processed': total_processed,
+        'total_matched': total_matched,
+        'errors': errors
+    }

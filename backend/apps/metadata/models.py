@@ -702,6 +702,29 @@ class ButtonMetadata(models.Model):
         )
     )
 
+    # Dialog Filtering Configuration
+    dialog_filter_enabled = models.BooleanField(
+        default=False,
+        verbose_name=_("Dialog Filtreleme Aktif"),
+        help_text=_("Dialog açıldığında satır bazlı filtreleme yapılsın mı?")
+    )
+
+    dialog_filter_column = models.CharField(
+        max_length=100,
+        blank=True,
+        default='',
+        verbose_name=_("Dialog Filtre Kolonu"),
+        help_text=_("Dialog tablosunda eşleştirilecek kolon (örn: record_id, parent_id)")
+    )
+
+    row_id_source_column = models.CharField(
+        max_length=100,
+        blank=True,
+        default='id',
+        verbose_name=_("Satır ID Kaynak Kolonu"),
+        help_text=_("Tıklanan satırdan alınacak değerin kolonu (genelde 'id')")
+    )
+
     # Button Action Type (DEPRECATED - Use button_action_types instead)
     button_action_type = models.CharField(
         max_length=20,
@@ -3497,3 +3520,430 @@ class IntegrationLog(models.Model):
 
     def __str__(self):
         return f"{self.integration.name} - {self.status} ({self.created_at})"
+
+
+# ============================================================================
+# TABLE-TO-TABLE MATCHING SYSTEM
+# Automatic record matching between source and target tables
+# ============================================================================
+
+class TableMatchingConfig(models.Model):
+    """
+    Table-to-Table Matching Configuration
+    Defines how source table records should be matched with target table records
+
+    Example:
+    - Source Tables: [shipments, orders] (multiple)
+    - Target Table: records (single)
+    - When a record is created in 'records', system tries to match it with 'shipments' and 'orders'
+    - If matched, writes shipments_id and orders_id to the record
+    """
+
+    name = models.CharField(
+        max_length=255,
+        verbose_name=_("Configuration Name"),
+        help_text=_("Descriptive name for this matching configuration")
+    )
+
+    description = models.TextField(
+        blank=True,
+        verbose_name=_("Description"),
+        help_text=_("What this matching configuration does")
+    )
+
+    # Target table (single)
+    target_table = models.ForeignKey(
+        TableMetadata,
+        on_delete=models.CASCADE,
+        related_name='target_matching_configs',
+        verbose_name=_("Target Table"),
+        help_text=_("Table where matched IDs will be written (e.g., 'records')")
+    )
+
+    # Source tables (multiple)
+    source_tables = models.ManyToManyField(
+        TableMetadata,
+        related_name='source_matching_configs',
+        verbose_name=_("Source Tables"),
+        help_text=_("Tables to match against (e.g., 'shipments', 'orders')")
+    )
+
+    # Matching settings
+    min_score_threshold = models.IntegerField(
+        default=70,
+        verbose_name=_("Minimum Score Threshold"),
+        help_text=_("Minimum match score (0-100) required for automatic matching")
+    )
+
+    auto_match_enabled = models.BooleanField(
+        default=True,
+        verbose_name=_("Auto-Match Enabled"),
+        help_text=_("Automatically match records when new data arrives")
+    )
+
+    # Triggering settings
+    trigger_on_new_record = models.BooleanField(
+        default=True,
+        verbose_name=_("Trigger on New Record"),
+        help_text=_("Trigger matching when new record is created in target table")
+    )
+
+    trigger_on_update = models.BooleanField(
+        default=False,
+        verbose_name=_("Trigger on Update"),
+        help_text=_("Trigger matching when record is updated in target table")
+    )
+
+    trigger_on_page_refresh = models.BooleanField(
+        default=True,
+        verbose_name=_("Trigger on Page Refresh"),
+        help_text=_("Trigger matching when user refreshes the page")
+    )
+
+    # Periodic matching
+    periodic_matching_enabled = models.BooleanField(
+        default=True,
+        verbose_name=_("Periodic Matching Enabled"),
+        help_text=_("Enable periodic background matching for pending records")
+    )
+
+    periodic_interval_minutes = models.IntegerField(
+        default=5,
+        verbose_name=_("Periodic Interval (Minutes)"),
+        help_text=_("How often to run periodic matching (in minutes)")
+    )
+
+    # What to do on multiple matches
+    on_multiple_matches = models.CharField(
+        max_length=20,
+        choices=[
+            ('best_match', _('Use Best Match (highest score)')),
+            ('manual', _('Mark for Manual Review')),
+            ('skip', _('Skip - Leave Unmatched')),
+        ],
+        default='best_match',
+        verbose_name=_("On Multiple Matches"),
+        help_text=_("Action when multiple records match above threshold")
+    )
+
+    # What to do on no match
+    on_no_match = models.CharField(
+        max_length=20,
+        choices=[
+            ('queue', _('Add to Queue (retry later)')),
+            ('skip', _('Skip - Mark as No Match')),
+            ('manual', _('Mark for Manual Review')),
+        ],
+        default='queue',
+        verbose_name=_("On No Match"),
+        help_text=_("Action when no matching record found")
+    )
+
+    # Status
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_("Active"),
+        help_text=_("Enable/disable this matching configuration")
+    )
+
+    # Statistics
+    total_attempts = models.IntegerField(
+        default=0,
+        verbose_name=_("Total Match Attempts")
+    )
+
+    successful_matches = models.IntegerField(
+        default=0,
+        verbose_name=_("Successful Matches")
+    )
+
+    failed_matches = models.IntegerField(
+        default=0,
+        verbose_name=_("Failed Matches")
+    )
+
+    queued_records = models.IntegerField(
+        default=0,
+        verbose_name=_("Records in Queue")
+    )
+
+    last_execution = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_("Last Execution")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'table_matching_configs'
+        verbose_name = _("Table Matching Configuration")
+        verbose_name_plural = _("Table Matching Configurations")
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.name
+
+
+class TableMatchingRule(models.Model):
+    """
+    Table Matching Rule
+    Defines conditions for matching records between source and target tables
+
+    Example:
+    - Source Table: shipments
+    - Source Field: tracking_number
+    - Target Field: barcode
+    - Operator: equals
+    - Weight: 10 (very important)
+    """
+
+    OPERATOR_CHOICES = [
+        ('equals', _('Equals (=)')),
+        ('not_equals', _('Not Equals (!=)')),
+        ('greater_than', _('Greater Than (>)')),
+        ('less_than', _('Less Than (<)')),
+        ('greater_equal', _('Greater or Equal (>=)')),
+        ('less_equal', _('Less or Equal (<=)')),
+        ('between', _('Between (min,max)')),
+        ('contains', _('Contains (substring)')),
+        ('starts_with', _('Starts With')),
+        ('ends_with', _('Ends With')),
+        ('regex', _('Regex Match')),
+        ('is_null', _('Is NULL')),
+        ('is_not_null', _('Is Not NULL')),
+        ('time_diff', _('Time Difference (within tolerance)')),
+    ]
+
+    config = models.ForeignKey(
+        TableMatchingConfig,
+        on_delete=models.CASCADE,
+        related_name='rules',
+        verbose_name=_("Matching Configuration")
+    )
+
+    # Which source table this rule applies to
+    source_table = models.ForeignKey(
+        TableMetadata,
+        on_delete=models.CASCADE,
+        related_name='matching_rules',
+        verbose_name=_("Source Table"),
+        help_text=_("Which source table this rule applies to")
+    )
+
+    # Field mapping
+    source_field = models.CharField(
+        max_length=255,
+        verbose_name=_("Source Field"),
+        help_text=_("Field from source table")
+    )
+
+    target_field = models.CharField(
+        max_length=255,
+        verbose_name=_("Target Field"),
+        help_text=_("Field from target table to compare")
+    )
+
+    # Operator
+    operator = models.CharField(
+        max_length=20,
+        choices=OPERATOR_CHOICES,
+        verbose_name=_("Operator"),
+        help_text=_("Comparison operator")
+    )
+
+    # Optional compare value (for operators like 'between')
+    compare_value = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name=_("Compare Value"),
+        help_text=_("Value to compare against (for some operators like 'between')")
+    )
+
+    # Rule importance
+    weight = models.IntegerField(
+        default=1,
+        verbose_name=_("Weight"),
+        help_text=_("Importance of this rule for match scoring (1-10)")
+    )
+
+    # Is this rule mandatory?
+    is_required = models.BooleanField(
+        default=False,
+        verbose_name=_("Required"),
+        help_text=_("If true, record MUST match this rule")
+    )
+
+    # Rule grouping
+    group_id = models.IntegerField(
+        default=0,
+        verbose_name=_("Group ID"),
+        help_text=_("Rules with same group_id are grouped together")
+    )
+
+    group_operator = models.CharField(
+        max_length=5,
+        choices=[
+            ('AND', _('AND - All rules must match')),
+            ('OR', _('OR - Any rule must match')),
+        ],
+        default='AND',
+        verbose_name=_("Group Operator"),
+        help_text=_("How to combine with other rules in same group")
+    )
+
+    # Field transformations
+    apply_transformations = models.BooleanField(
+        default=True,
+        verbose_name=_("Apply Transformations"),
+        help_text=_("Apply field transformations before matching (trim, lowercase, etc.)")
+    )
+
+    transformations = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("Transformations"),
+        help_text=_("List of transformations to apply: ['trim', 'lowercase', 'remove_spaces']")
+    )
+
+    # Execution order
+    order = models.IntegerField(
+        default=0,
+        verbose_name=_("Order"),
+        help_text=_("Execution order (lower numbers execute first)")
+    )
+
+    # Status
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_("Active")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'table_matching_rules'
+        verbose_name = _("Table Matching Rule")
+        verbose_name_plural = _("Table Matching Rules")
+        ordering = ['config', 'source_table', 'order', 'group_id']
+
+    def __str__(self):
+        return f"{self.config.name} - {self.source_table.table_name}.{self.source_field} {self.operator} {self.target_field}"
+
+
+class TableMatchingLog(models.Model):
+    """
+    Table Matching Log
+    Records all matching attempts and results
+    Used for debugging and analytics
+    """
+
+    STATUS_CHOICES = [
+        ('matched', _('Matched Successfully')),
+        ('no_match', _('No Match Found')),
+        ('multiple_matches', _('Multiple Matches Found')),
+        ('below_threshold', _('Below Score Threshold')),
+        ('queued', _('Added to Queue')),
+        ('manual_review', _('Marked for Manual Review')),
+        ('failed', _('Processing Failed')),
+    ]
+
+    config = models.ForeignKey(
+        TableMatchingConfig,
+        on_delete=models.CASCADE,
+        related_name='logs',
+        verbose_name=_("Matching Configuration")
+    )
+
+    # Which source table was used for this match
+    source_table = models.ForeignKey(
+        TableMetadata,
+        on_delete=models.CASCADE,
+        related_name='matching_logs',
+        verbose_name=_("Source Table")
+    )
+
+    # Record IDs
+    target_record_id = models.IntegerField(
+        verbose_name=_("Target Record ID"),
+        help_text=_("ID of the record in target table")
+    )
+
+    source_record_id = models.IntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_("Source Record ID"),
+        help_text=_("ID of the matched record in source table (null if no match)")
+    )
+
+    # Matching results
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        verbose_name=_("Status")
+    )
+
+    match_score = models.FloatField(
+        null=True,
+        blank=True,
+        verbose_name=_("Match Score"),
+        help_text=_("Best match score (0-100)")
+    )
+
+    # All candidates (if multiple matches)
+    all_candidates = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("All Candidates"),
+        help_text=_("List of all candidate matches with scores: [{'id': 123, 'score': 85}, ...]")
+    )
+
+    # Rule evaluation details
+    rule_evaluations = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name=_("Rule Evaluations"),
+        help_text=_("Details of which rules matched/failed")
+    )
+
+    # Error info
+    error_message = models.TextField(
+        blank=True,
+        verbose_name=_("Error Message"),
+        help_text=_("Error details if processing failed")
+    )
+
+    # Performance
+    processing_time_ms = models.IntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_("Processing Time (ms)")
+    )
+
+    # Metadata
+    triggered_by = models.CharField(
+        max_length=50,
+        blank=True,
+        verbose_name=_("Triggered By"),
+        help_text=_("What triggered this match: 'new_record', 'periodic', 'manual', 'page_refresh'")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'table_matching_logs'
+        verbose_name = _("Table Matching Log")
+        verbose_name_plural = _("Table Matching Logs")
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['-created_at']),
+            models.Index(fields=['config', '-created_at']),
+            models.Index(fields=['status']),
+            models.Index(fields=['target_record_id']),
+            models.Index(fields=['source_record_id']),
+        ]
+
+    def __str__(self):
+        return f"{self.config.name} - {self.status} (Target: {self.target_record_id}, Source: {self.source_record_id})"

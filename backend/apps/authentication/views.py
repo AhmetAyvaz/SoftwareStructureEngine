@@ -103,10 +103,8 @@ def logout_view(request):
     Body: {"refresh": "..."}
     """
     try:
-        refresh_token = request.data.get('refresh')
-        if refresh_token:
-            token = RefreshToken(refresh_token)
-            token.blacklist()
+        # Note: Token blacklisting is disabled
+        # The token will remain valid until it expires
 
         # Update logout time in login history
         login_id = request.data.get('login_id')

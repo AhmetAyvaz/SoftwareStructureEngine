@@ -7,7 +7,7 @@ from .models import (
     ActionMapping, CalculationRule, ConditionalRule, ActionLog, ErrorLog, Integration, AppCustomization,
     FieldMetadata, SharedTableGroup, ColumnOverride, ReportMetadata, ReportJoin, ReportParameter,
     SMTPSettings, EmailTemplate, EmailLog, IntegrationConfig, IntegrationRule, IntegrationLog,
-    DialogRecordMatch
+    DialogRecordMatch, TableMatchingConfig, TableMatchingRule, TableMatchingLog
 )
 
 
@@ -189,6 +189,10 @@ class ButtonMetadataSerializer(serializers.ModelSerializer):
             'dialog_title',
             'dialog_columns',
             'dialog_config',
+            # Dialog filtering fields
+            'dialog_filter_enabled',
+            'dialog_filter_column',
+            'row_id_source_column',
             # Button action type fields
             'button_action_type',  # DEPRECATED
             'button_action_types',  # NEW: Multiple actions support
@@ -1100,4 +1104,226 @@ class DialogRecordMatchSerializer(serializers.ModelSerializer):
             'is_valid',
         ]
         read_only_fields = ['id', 'matched_at', 'dialog_name']
+
+
+# ============================================================================
+# TABLE MATCHING SERIALIZERS
+# For table-to-table record matching system
+# ============================================================================
+
+class TableMatchingRuleSerializer(serializers.ModelSerializer):
+    """Serializer for table matching rules"""
+    source_table_name = serializers.CharField(source='source_table.table_name', read_only=True)
+    source_table_display = serializers.CharField(source='source_table.display_name', read_only=True)
+
+    class Meta:
+        model = TableMatchingRule
+        fields = [
+            'id',
+            'config',
+            'source_table',
+            'source_table_name',
+            'source_table_display',
+            'source_field',
+            'target_field',
+            'operator',
+            'compare_value',
+            'weight',
+            'is_required',
+            'group_id',
+            'group_operator',
+            'apply_transformations',
+            'transformations',
+            'order',
+            'is_active',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at', 'source_table_name', 'source_table_display']
+
+
+class TableMatchingConfigSerializer(serializers.ModelSerializer):
+    """Serializer for table matching configuration"""
+    target_table_name = serializers.CharField(source='target_table.table_name', read_only=True)
+    target_table_display = serializers.CharField(source='target_table.display_name', read_only=True)
+    source_tables_data = serializers.SerializerMethodField()
+    rules = TableMatchingRuleSerializer(many=True, read_only=True)
+
+    # Statistics
+    match_success_rate = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TableMatchingConfig
+        fields = [
+            'id',
+            'name',
+            'description',
+            'target_table',
+            'target_table_name',
+            'target_table_display',
+            'source_tables',
+            'source_tables_data',
+            'min_score_threshold',
+            'auto_match_enabled',
+            'trigger_on_new_record',
+            'trigger_on_update',
+            'trigger_on_page_refresh',
+            'periodic_matching_enabled',
+            'periodic_interval_minutes',
+            'on_multiple_matches',
+            'on_no_match',
+            'is_active',
+            'total_attempts',
+            'successful_matches',
+            'failed_matches',
+            'queued_records',
+            'last_execution',
+            'match_success_rate',
+            'rules',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = [
+            'id',
+            'created_at',
+            'updated_at',
+            'target_table_name',
+            'target_table_display',
+            'total_attempts',
+            'successful_matches',
+            'failed_matches',
+            'queued_records',
+            'last_execution',
+            'match_success_rate',
+        ]
+
+    def get_source_tables_data(self, obj):
+        """Return detailed source tables info"""
+        return [
+            {
+                'id': table.id,
+                'table_name': table.table_name,
+                'display_name': table.display_name,
+            }
+            for table in obj.source_tables.all()
+        ]
+
+    def get_match_success_rate(self, obj):
+        """Calculate match success rate percentage"""
+        if obj.total_attempts == 0:
+            return 0
+        return round((obj.successful_matches / obj.total_attempts) * 100, 2)
+
+    def create(self, validated_data):
+        """Handle ManyToMany source_tables during creation"""
+        source_tables = validated_data.pop('source_tables', [])
+        config = TableMatchingConfig.objects.create(**validated_data)
+
+        # Set ManyToMany relationship
+        if source_tables:
+            config.source_tables.set(source_tables)
+
+        return config
+
+    def update(self, instance, validated_data):
+        """Handle ManyToMany source_tables during update"""
+        source_tables = validated_data.pop('source_tables', None)
+
+        # Update regular fields
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+
+        # Update ManyToMany relationship
+        if source_tables is not None:
+            instance.source_tables.set(source_tables)
+
+        return instance
+
+
+class TableMatchingConfigListSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for listing matching configurations"""
+    target_table_name = serializers.CharField(source='target_table.table_name', read_only=True)
+    target_table_display = serializers.CharField(source='target_table.display_name', read_only=True)
+    source_tables_count = serializers.SerializerMethodField()
+    rules_count = serializers.SerializerMethodField()
+    match_success_rate = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TableMatchingConfig
+        fields = [
+            'id',
+            'name',
+            'description',
+            'target_table',
+            'target_table_name',
+            'target_table_display',
+            'source_tables_count',
+            'rules_count',
+            'min_score_threshold',
+            'auto_match_enabled',
+            'periodic_matching_enabled',
+            'periodic_interval_minutes',
+            'is_active',
+            'total_attempts',
+            'successful_matches',
+            'failed_matches',
+            'queued_records',
+            'last_execution',
+            'match_success_rate',
+            'created_at',
+        ]
+        read_only_fields = ['id', 'created_at']
+
+    def get_source_tables_count(self, obj):
+        """Return count of source tables"""
+        return obj.source_tables.count()
+
+    def get_rules_count(self, obj):
+        """Return count of matching rules"""
+        return obj.rules.count()
+
+    def get_match_success_rate(self, obj):
+        """Calculate match success rate percentage"""
+        if obj.total_attempts == 0:
+            return 0
+        return round((obj.successful_matches / obj.total_attempts) * 100, 2)
+
+
+class TableMatchingLogSerializer(serializers.ModelSerializer):
+    """Serializer for table matching logs"""
+    config_name = serializers.CharField(source='config.name', read_only=True)
+    source_table_name = serializers.CharField(source='source_table.table_name', read_only=True)
+    source_table_display = serializers.CharField(source='source_table.display_name', read_only=True)
+    target_table_name = serializers.CharField(source='config.target_table.table_name', read_only=True)
+
+    class Meta:
+        model = TableMatchingLog
+        fields = [
+            'id',
+            'config',
+            'config_name',
+            'source_table',
+            'source_table_name',
+            'source_table_display',
+            'target_table_name',
+            'target_record_id',
+            'source_record_id',
+            'status',
+            'match_score',
+            'all_candidates',
+            'rule_evaluations',
+            'error_message',
+            'processing_time_ms',
+            'triggered_by',
+            'created_at',
+        ]
+        read_only_fields = [
+            'id',
+            'created_at',
+            'config_name',
+            'source_table_name',
+            'source_table_display',
+            'target_table_name',
+        ]
 

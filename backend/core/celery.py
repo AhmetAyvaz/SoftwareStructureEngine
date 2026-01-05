@@ -30,6 +30,12 @@ app.conf.beat_schedule = {
         'task': 'apps.metadata.tasks.execute_interval_integrations',
         'schedule': 10.0,  # Run every 10 seconds
     },
+
+    # Table matching executor - runs every 1 minute to check pending matches
+    'execute-table-matching-periodic': {
+        'task': 'apps.metadata.tasks.execute_table_matching_periodic',
+        'schedule': 60.0,  # Run every 1 minute (will check each config's interval)
+    },
 }
 
 app.conf.timezone = 'Europe/Istanbul'

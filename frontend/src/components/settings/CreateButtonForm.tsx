@@ -49,6 +49,8 @@ export default function CreateButtonForm({ onClose, tableId, buttonId, defaultBu
   const [dateTimeColumns, setDateTimeColumns] = useState<Column[]>([]);
   const [fileFields, setFileFields] = useState<any[]>([]); // File-type fields for PDF configuration
   const [showFolderBrowser, setShowFolderBrowser] = useState(false);
+  const [filterColumns, setFilterColumns] = useState<any[]>([]); // Columns for dialog filtering
+  const [loadingFilterColumns, setLoadingFilterColumns] = useState(false);
 
   const [formData, setFormData] = useState({
     table: tableId?.toString() || '', // Konumlanma Tablosu (positioning table)
@@ -90,6 +92,10 @@ export default function CreateButtonForm({ onClose, tableId, buttonId, defaultBu
     delete_mode: 'hard' as 'hard' | 'soft' | 'snapshot',
     snapshot_target_table: '',
     snapshot_columns: [] as string[],
+    // Dialog filtering fields
+    dialog_filter_enabled: false,
+    dialog_filter_column: '',
+    row_id_source_column: 'id',
   });
 
   useEffect(() => {
@@ -335,12 +341,63 @@ export default function CreateButtonForm({ onClose, tableId, buttonId, defaultBu
         pdf_folder_path: data.pdf_folder_path || '',
         auto_trigger_timestamp: data.auto_trigger_timestamp || false,
         auto_trigger_column: data.auto_trigger_column || '',
+        delete_mode: data.delete_mode || 'hard',
+        snapshot_target_table: data.snapshot_target_table || '',
+        snapshot_columns: data.snapshot_columns || [],
+        dialog_filter_enabled: data.dialog_filter_enabled || false,
+        dialog_filter_column: data.dialog_filter_column || '',
+        row_id_source_column: data.row_id_source_column || 'id',
       });
+
+      // Fetch filter columns if dialog is selected
+      if (data.dialog_id) {
+        fetchFilterColumns(data.dialog_id);
+      }
     } catch (error) {
       console.error('Failed to fetch button:', error);
       alert('Buton yüklenirken hata oluştu');
     } finally {
       setFetchingButton(false);
+    }
+  };
+
+  // Fetch filter columns when a dialog is selected
+  const fetchFilterColumns = async (dialogName: string) => {
+    if (!dialogName) {
+      setFilterColumns([]);
+      return;
+    }
+
+    try {
+      setLoadingFilterColumns(true);
+
+      // If dialogs not loaded yet, fetch them first
+      let dialogsList = dialogs;
+      if (dialogsList.length === 0) {
+        // @ts-ignore
+        const dialogsResponse = await apiClient.get('/metadata/dialogs/');
+        dialogsList = dialogsResponse.data;
+        setDialogs(dialogsList);
+      }
+
+      // Find dialog ID from dialog name
+      const dialog = dialogsList.find(d => d.dialog_name === dialogName);
+      if (!dialog) {
+        console.error('Dialog not found:', dialogName, 'Available dialogs:', dialogsList);
+        setFilterColumns([]);
+        return;
+      }
+
+      // Fetch filter columns from API
+      // @ts-ignore
+      const response = await apiClient.get(`/metadata/dialogs/${dialog.id}/filter-columns/`);
+      setFilterColumns(response.data.columns || []);
+      console.log('✅ Filter columns loaded:', response.data);
+    } catch (error) {
+      console.error('Failed to fetch filter columns:', error);
+      setFilterColumns([]);
+    } finally {
+      setLoadingFilterColumns(false);
     }
   };
 
@@ -1314,6 +1371,8 @@ export default function CreateButtonForm({ onClose, tableId, buttonId, defaultBu
                       dialog_id: e.target.value,
                       dialog_title: selectedDialog?.title || '',
                     });
+                    // Fetch filter columns for the selected dialog
+                    fetchFilterColumns(e.target.value);
                   }}
                   className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white"
                   required={formData.button_action_types.includes('open_dialog')}
@@ -1329,6 +1388,91 @@ export default function CreateButtonForm({ onClose, tableId, buttonId, defaultBu
                   <p className="text-xs text-orange-600 mt-1">
                     ⚠️ Henüz dialog tanımlanmamış. "Yeni Dialog Oluştur" seçeneğini kullanabilirsiniz.
                   </p>
+                )}
+              </div>
+            )}
+
+            {/* Dialog Filtering Configuration */}
+            {dialogMode === 'select' && formData.dialog_id && (
+              <div className="space-y-3 p-4 bg-indigo-50 border border-indigo-200 rounded-lg mt-4">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="dialog_filter_enabled"
+                    checked={formData.dialog_filter_enabled}
+                    onChange={(e) =>
+                      setFormData({ ...formData, dialog_filter_enabled: e.target.checked })
+                    }
+                    className="w-4 h-4 text-indigo-600 rounded focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <label htmlFor="dialog_filter_enabled" className="text-sm font-medium text-indigo-900 cursor-pointer">
+                    🔍 Satır Bazlı Filtreleme
+                  </label>
+                </div>
+
+                {formData.dialog_filter_enabled && (
+                  <div className="ml-6 space-y-3">
+                    <p className="text-xs text-indigo-700">
+                      Butona tıklandığında, dialog sadece ilgili satırla eşleşen kayıtları gösterecek.
+                    </p>
+
+                    {loadingFilterColumns ? (
+                      <div className="flex items-center gap-2 text-sm text-indigo-600">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Kolonlar yükleniyor...
+                      </div>
+                    ) : filterColumns.length === 0 ? (
+                      <div className="text-sm text-orange-600 bg-orange-50 border border-orange-200 rounded p-2">
+                        ⚠️ Bu dialog için filtreleme kolonları bulunamadı.
+                      </div>
+                    ) : (
+                      <>
+                        {/* Filter Column Selection */}
+                        <div>
+                          <label className="block text-sm font-medium text-indigo-900 mb-1">
+                            Eşleştirme Kolonu <span className="text-red-500">*</span>
+                          </label>
+                          <select
+                            required={formData.dialog_filter_enabled}
+                            value={formData.dialog_filter_column}
+                            onChange={(e) =>
+                              setFormData({ ...formData, dialog_filter_column: e.target.value })
+                            }
+                            className="w-full px-3 py-2 border border-indigo-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                          >
+                            <option value="">Kolon seçin...</option>
+                            {filterColumns.map((col: any) => (
+                              <option key={col.column_name} value={col.column_name}>
+                                {col.display_name} ({col.column_name}) - {col.data_type}
+                              </option>
+                            ))}
+                          </select>
+                          <p className="text-xs text-indigo-600 mt-1">
+                            ℹ️ Dialog tablosundaki bu kolon, satırın ID'si ile eşleştirilecek
+                          </p>
+                        </div>
+
+                        {/* Row ID Source Column (Advanced) */}
+                        <div>
+                          <label className="block text-sm font-medium text-indigo-900 mb-1">
+                            Satır Kaynak Kolonu
+                          </label>
+                          <input
+                            type="text"
+                            value={formData.row_id_source_column}
+                            onChange={(e) =>
+                              setFormData({ ...formData, row_id_source_column: e.target.value })
+                            }
+                            className="w-full px-3 py-2 border border-indigo-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                            placeholder="id"
+                          />
+                          <p className="text-xs text-indigo-600 mt-1">
+                            ℹ️ Tıklanan satırdan alınacak değerin kolonu (genelde "id")
+                          </p>
+                        </div>
+                      </>
+                    )}
+                  </div>
                 )}
               </div>
             )}

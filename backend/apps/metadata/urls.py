@@ -10,6 +10,7 @@ from .views import (
     SharedTableGroupViewSet, ColumnOverrideViewSet, ReportMetadataViewSet, ReportJoinViewSet,
     ReportParameterViewSet, SMTPSettingsViewSet, EmailTemplateViewSet, EmailLogViewSet,
     IntegrationConfigViewSet, IntegrationRuleViewSet, IntegrationLogViewSet, DialogRecordMatchViewSet,
+    TableMatchingConfigViewSet, TableMatchingRuleViewSet, TableMatchingLogViewSet,
     webhook_receiver, analyze_table_compatibility, create_shared_table, row_metadata_view, upload_pdf, browse_folders
 )
 
@@ -47,6 +48,11 @@ router.register(r'integration-logs', IntegrationLogViewSet, basename='integratio
 
 # Dialog Record Matching
 router.register(r'dialog-record-matches', DialogRecordMatchViewSet, basename='dialog-record-match')
+
+# Table-to-Table Matching System
+router.register(r'table-matchings', TableMatchingConfigViewSet, basename='table-matching')
+router.register(r'table-matching-rules', TableMatchingRuleViewSet, basename='table-matching-rule')
+router.register(r'table-matching-logs', TableMatchingLogViewSet, basename='table-matching-log')
 
 # Reactive System Endpoints
 router.register(r'action-mappings', ActionMappingViewSet, basename='action-mapping')

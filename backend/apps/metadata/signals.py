@@ -2,12 +2,16 @@
 Metadata Signals
 Auto-sync database columns when metadata is created
 Auto-generate integration_id for all metadata models
+Auto-create matching columns for TableMatchingConfig
 """
-from django.db.models.signals import post_save, pre_save
+from django.db.models.signals import post_save, pre_save, m2m_changed
 from django.dispatch import receiver
 from django.db import connections
-from .models import TableMetadata, ColumnMetadata, ButtonMetadata, DialogMetadata
+from .models import TableMetadata, ColumnMetadata, ButtonMetadata, DialogMetadata, TableMatchingConfig
 import uuid
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 @receiver(pre_save, sender=TableMetadata)
@@ -287,3 +291,107 @@ def create_dialog_buttons(sender, instance, created, **kwargs):
     except Exception as e:
         print(f"✗ Failed to create dialog buttons for {instance.dialog_name}: {e}")
         # Don't raise - let dialog be created anyway
+
+
+# ============================================================================
+# TABLE MATCHING SYSTEM SIGNALS
+# Auto-create {source_table}_id columns in target tables
+# ============================================================================
+
+@receiver(m2m_changed, sender=TableMatchingConfig.source_tables.through)
+def create_matching_columns(sender, instance, action, pk_set, **kwargs):
+    """
+    Automatically create {source_table}_id columns in target table
+    when source tables are added to TableMatchingConfig
+
+    Workflow:
+    1. User creates TableMatchingConfig and selects source tables
+    2. This signal fires after source_tables are saved
+    3. For each source table:
+       - Create {source_table_name}_id column in target table
+       - Make it hidden in UI (is_visible_in_table=False, is_visible_in_form=False)
+       - Add to database with ALTER TABLE
+    """
+    # Only run when source tables are added
+    if action not in ['post_add', 'post_clear']:
+        return
+
+    try:
+        target_table = instance.target_table
+        target_table_name = target_table.table_name
+        db_alias = target_table.database_alias
+
+        logger.info(f"🔧 Creating matching columns for config: {instance.name}")
+        logger.info(f"   Target table: {target_table_name}")
+
+        # Get all source tables
+        source_tables = instance.source_tables.all()
+
+        for source_table in source_tables:
+            try:
+                # Column name: {source_table_name}_id
+                column_name = f"{source_table.table_name}_id"
+
+                logger.info(f"   Processing source table: {source_table.table_name} → column: {column_name}")
+
+                # Check if ColumnMetadata already exists
+                existing_col = ColumnMetadata.objects.filter(
+                    table=target_table,
+                    column_name=column_name
+                ).first()
+
+                if existing_col:
+                    logger.info(f"   ✓ Column metadata already exists: {column_name}")
+                    # Update to ensure it's hidden
+                    existing_col.is_visible_in_table = False
+                    existing_col.is_visible_in_form = False
+                    existing_col.save(update_fields=['is_visible_in_table', 'is_visible_in_form'])
+                else:
+                    # Create ColumnMetadata (this will trigger auto_sync_column signal)
+                    col = ColumnMetadata.objects.create(
+                        table=target_table,
+                        column_name=column_name,
+                        display_name=f"{source_table.display_name} ID",
+                        data_type='number',
+                        input_type='number',
+                        is_visible_in_table=False,  # HIDDEN in table view
+                        is_visible_in_form=False,   # HIDDEN in form
+                        is_required=False,
+                        is_sortable=True,
+                        is_filterable=True,
+                        default_value='',  # Empty string instead of None
+                        order=9999,  # Put at the end
+                        data_source='auto_func',  # Automatic field
+                    )
+                    logger.info(f"   ✅ Created hidden column metadata: {column_name}")
+
+                # Verify column exists in database
+                with connections[db_alias].cursor() as cursor:
+                    # Check if column exists
+                    if 'sqlite' in connections[db_alias].settings_dict['ENGINE']:
+                        cursor.execute(f"PRAGMA table_info({target_table_name})")
+                        existing_cols = [row[1] for row in cursor.fetchall()]
+                    else:
+                        cursor.execute(
+                            f"SELECT column_name FROM information_schema.columns "
+                            f"WHERE table_name = '{target_table_name}'"
+                        )
+                        existing_cols = [row[0] for row in cursor.fetchall()]
+
+                    if column_name not in existing_cols:
+                        # Column doesn't exist in DB, create it
+                        sql = f"ALTER TABLE {target_table_name} ADD COLUMN {column_name} INTEGER DEFAULT NULL"
+                        cursor.execute(sql)
+                        logger.info(f"   ✅ Created database column: {column_name}")
+                    else:
+                        logger.info(f"   ✓ Database column already exists: {column_name}")
+
+            except Exception as e:
+                logger.error(f"   ❌ Error creating column for {source_table.table_name}: {e}")
+                # Continue with other source tables
+
+        logger.info(f"✅ Matching columns creation completed for {instance.name}")
+
+    except Exception as e:
+        logger.error(f"❌ Failed to create matching columns: {e}", exc_info=True)
+        # Don't raise - let the config be saved anyway

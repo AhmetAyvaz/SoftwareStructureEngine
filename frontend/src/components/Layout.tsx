@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Menu, X, Home, Database, Settings, FileText, LogOut, ChevronDown,
-  ChevronRight, Zap, Sparkles, Users, BarChart3, Wrench, Webhook
+  ChevronRight, Zap, Sparkles, Users, BarChart3, Wrench, Webhook, Link2
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { cn } from '@/utils/cn';
@@ -200,6 +200,7 @@ function Sidebar({
     { icon: Users, label: 'Kullanıcı Yönetimi', path: '/user-management', color: 'from-green-500 to-teal-500' },
     { icon: Wrench, label: 'Yapılandırmalar', path: '/configurations', color: 'from-yellow-500 to-orange-500' },
     { icon: Webhook, label: 'Entegrasyonlar', path: '/integrations', color: 'from-purple-500 to-pink-500' },
+    { icon: Link2, label: 'Eşleşmeler', path: '/matchings', color: 'from-cyan-500 to-blue-500' },
     { icon: BarChart3, label: 'Rapor Yönetimi', path: '/reports', color: 'from-indigo-500 to-purple-500' },
   ];
 

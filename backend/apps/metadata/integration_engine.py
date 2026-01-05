@@ -278,7 +278,7 @@ class IntegrationEngine:
 
             # 3. Handle based on match count
             if len(matches) == 0:
-                return self._handle_no_match(result)
+                return self._handle_no_match(transformed_payload, result)
             elif len(matches) == 1:
                 return self._handle_single_match(matches[0], transformed_payload, result)
             else:
@@ -483,15 +483,21 @@ class IntegrationEngine:
             logger.error(f"Rule evaluation error: {e}", exc_info=True)
             return False
 
-    def _handle_no_match(self, result: Dict) -> Dict:
+    def _handle_no_match(self, transformed_payload: Dict, result: Dict) -> Dict:
         """Handle case when no matching records found"""
         if self.config.on_no_match == 'log_error':
             result['status'] = 'no_match'
             result['error_message'] = 'No matching records found'
         elif self.config.on_no_match == 'create_new':
-            # TODO: Implement create new record
-            result['status'] = 'success'
-            result['error_message'] = 'Create new record not yet implemented'
+            # Create new record
+            new_record_id = self._create_new_record(transformed_payload)
+            if new_record_id:
+                result['status'] = 'success'
+                result['created_record_id'] = new_record_id
+                result['error_message'] = ''
+            else:
+                result['status'] = 'failed'
+                result['error_message'] = 'Failed to create new record'
         else:  # ignore
             result['status'] = 'success'
 
@@ -753,3 +759,74 @@ class IntegrationEngine:
         except Exception as e:
             logger.error(f"Rule evaluation error (dict): {e}", exc_info=True)
             return False
+
+    def _create_new_record(self, transformed_payload: Dict) -> Optional[int]:
+        """
+        Create a new record in the target table with values from transformed payload
+        Returns: new record ID if successful, None otherwise
+        """
+        from django.db import connections
+
+        try:
+            logger.info(f"Creating new record with payload: {transformed_payload}")
+
+            # First try to use Django model
+            try:
+                if '.' in self.config.target_model:
+                    app_label, model_name = self.config.target_model.split('.', 1)
+                    model = apps.get_model(app_label, model_name)
+                else:
+                    try:
+                        model = apps.get_model('metadata', self.config.target_model)
+                    except LookupError:
+                        # Model not found, use raw SQL
+                        return self._create_new_record_raw_sql(transformed_payload)
+
+                # Create using Django ORM
+                new_record = model.objects.create(**transformed_payload)
+                logger.info(f"Created new record with ID: {new_record.id}")
+                return new_record.id
+
+            except LookupError:
+                # Model doesn't exist, use raw SQL
+                return self._create_new_record_raw_sql(transformed_payload)
+
+        except Exception as e:
+            logger.error(f"Error creating new record: {e}", exc_info=True)
+            return None
+
+    def _create_new_record_raw_sql(self, transformed_payload: Dict) -> Optional[int]:
+        """
+        Create a new record using raw SQL for dynamic tables
+        Returns: new record ID if successful, None otherwise
+        """
+        from django.db import connections
+
+        try:
+            if not transformed_payload:
+                logger.warning("Empty payload, cannot create record")
+                return None
+
+            # Build INSERT query
+            columns = list(transformed_payload.keys())
+            values = list(transformed_payload.values())
+            placeholders = ', '.join(['%s'] * len(values))
+            columns_str = ', '.join(columns)
+
+            query = f"INSERT INTO {self.config.target_table} ({columns_str}) VALUES ({placeholders})"
+
+            logger.info(f"Executing INSERT query: {query}")
+            logger.info(f"With values: {values}")
+
+            with connections['default'].cursor() as cursor:
+                cursor.execute(query, values)
+
+                # Get the last inserted row ID
+                new_id = cursor.lastrowid
+
+                logger.info(f"Successfully created new record with ID: {new_id}")
+                return new_id
+
+        except Exception as e:
+            logger.error(f"Raw SQL INSERT error: {e}", exc_info=True)
+            return None

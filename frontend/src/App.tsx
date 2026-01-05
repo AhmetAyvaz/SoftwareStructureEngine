@@ -19,6 +19,7 @@ import UserManagementPage from './pages/UserManagementPage';
 import ReportManagement from './pages/ReportManagement';
 import ConfigurationsPage from './pages/ConfigurationsPage';
 import IntegrationsPage from './pages/IntegrationsPage';
+import TableMatchingsPage from './pages/TableMatchingsPage';
 import CreateButtonForm from './components/settings/CreateButtonForm';
 import { getIconByName } from './utils/iconUtils';
 
@@ -79,6 +80,7 @@ function AppRoutes() {
                   <Route path="/user-management" element={<UserManagementPage />} />
                   <Route path="/configurations" element={<ConfigurationsPage />} />
                   <Route path="/integrations" element={<IntegrationsPage />} />
+                  <Route path="/matchings" element={<TableMatchingsPage />} />
                   <Route path="/reports" element={<ReportManagement />} />
                 </Routes>
 

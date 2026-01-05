@@ -17,7 +17,7 @@ from .models import (
     TableMetadata, ColumnMetadata, ButtonMetadata, DialogMetadata,
     ActionMapping, CalculationRule, ConditionalRule, ActionLog, ErrorLog, Integration, AppCustomization,
     FieldMetadata, SharedTableGroup, ColumnOverride, ReportMetadata, ReportJoin, ReportParameter,
-    DialogRecordMatch
+    DialogRecordMatch, TableMatchingConfig, TableMatchingRule, TableMatchingLog
 )
 from .serializers import (
     TableMetadataSerializer,
@@ -41,7 +41,11 @@ from .serializers import (
     ReportMetadataListSerializer,
     ReportJoinSerializer,
     ReportParameterSerializer,
-    DialogRecordMatchSerializer
+    DialogRecordMatchSerializer,
+    TableMatchingConfigSerializer,
+    TableMatchingConfigListSerializer,
+    TableMatchingRuleSerializer,
+    TableMatchingLogSerializer
 )
 from .services import IntegrationService
 from .reactive_engine import ReactiveEngine
@@ -2007,6 +2011,59 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
         # Refresh instance to get latest data
         instance.refresh_from_db()
         return Response(self.get_serializer(instance).data)
+
+    @action(detail=True, methods=['get'], url_path='filter-columns')
+    def filter_columns(self, request, pk=None):
+        """
+        Get available filter columns for a dialog.
+        Returns columns from the dialog's linked table (or parent if child table).
+
+        GET /api/metadata/dialogs/{dialog_id}/filter-columns/
+
+        Response:
+        {
+            "table_id": 33,
+            "table_name": "records",
+            "is_child": false,
+            "columns": [
+                {"column_name": "id", "display_name": "ID", "data_type": "number"},
+                {"column_name": "plaka", "display_name": "Plaka", "data_type": "string"},
+                ...
+            ]
+        }
+        """
+        dialog = self.get_object()
+
+        if not dialog.linked_table:
+            return Response({
+                'error': 'Bu dialog\'a bağlı bir tablo yok'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        linked_table = dialog.linked_table
+
+        # Determine which table's columns to return
+        if linked_table.is_child and linked_table.parent_table:
+            # Child table - return parent's columns
+            target_table = linked_table.parent_table
+        else:
+            # Parent/independent table - return its own columns
+            target_table = linked_table
+
+        # Get columns
+        columns = target_table.columns.all().values(
+            'column_name',
+            'display_name',
+            'data_type',
+            'input_type'
+        )
+
+        return Response({
+            'table_id': target_table.id,
+            'table_name': target_table.table_name,
+            'display_name': target_table.display_name,
+            'is_child': linked_table.is_child,
+            'columns': list(columns)
+        })
 
 
 class ActionMappingViewSet(viewsets.ModelViewSet):
@@ -4009,6 +4066,58 @@ class IntegrationConfigViewSet(viewsets.ModelViewSet):
         except Exception as e:
             return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
+    @action(detail=True, methods=['get'])
+    def source_fields(self, request, pk=None):
+        """
+        Get available source fields (JSON keys from field_mapping)
+        for use in rule creation dropdowns
+        """
+        from .models import IntegrationConfig
+        try:
+            integration = IntegrationConfig.objects.get(pk=pk)
+
+            # Get JSON keys from field_mapping
+            source_fields = list(integration.field_mapping.keys()) if integration.field_mapping else []
+
+            return Response({
+                'fields': source_fields
+            })
+        except IntegrationConfig.DoesNotExist:
+            return Response({'error': 'Integration not found'}, status=status.HTTP_404_NOT_FOUND)
+
+    @action(detail=True, methods=['get'])
+    def target_fields(self, request, pk=None):
+        """
+        Get available target fields (database columns from target_table)
+        for use in rule creation dropdowns
+        """
+        from .models import IntegrationConfig, TableMetadata, ColumnMetadata
+        from django.db import connections
+
+        try:
+            integration = IntegrationConfig.objects.get(pk=pk)
+
+            # Try to get columns from TableMetadata first
+            try:
+                table = TableMetadata.objects.get(table_name=integration.target_table)
+                columns = ColumnMetadata.objects.filter(table=table).values_list('column_name', flat=True)
+                target_fields = list(columns)
+            except TableMetadata.DoesNotExist:
+                # Fallback: Get columns directly from database using raw SQL
+                with connections['default'].cursor() as cursor:
+                    cursor.execute(f"PRAGMA table_info({integration.target_table})")
+                    columns_info = cursor.fetchall()
+                    # PRAGMA table_info returns: (cid, name, type, notnull, dflt_value, pk)
+                    target_fields = [col[1] for col in columns_info]
+
+            return Response({
+                'fields': target_fields
+            })
+        except IntegrationConfig.DoesNotExist:
+            return Response({'error': 'Integration not found'}, status=status.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
 
 class IntegrationRuleViewSet(viewsets.ModelViewSet):
     """
@@ -4397,3 +4506,305 @@ class DialogRecordMatchViewSet(viewsets.ModelViewSet):
             return Response({
                 'error': str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
+
+
+# ============================================================================
+# TABLE MATCHING VIEWSETS
+# API endpoints for table-to-table record matching
+# ============================================================================
+
+class TableMatchingConfigViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for managing table matching configurations
+
+    Endpoints:
+    - GET /api/metadata/table-matchings/ - List all configs
+    - POST /api/metadata/table-matchings/ - Create new config
+    - GET /api/metadata/table-matchings/{id}/ - Get config details
+    - PUT/PATCH /api/metadata/table-matchings/{id}/ - Update config
+    - DELETE /api/metadata/table-matchings/{id}/ - Delete config
+    - POST /api/metadata/table-matchings/{id}/match_target_record/ - Match specific record
+    - POST /api/metadata/table-matchings/{id}/match_pending/ - Match pending records
+    - GET /api/metadata/table-matchings/{id}/queue_stats/ - Get queue statistics
+    - POST /api/metadata/table-matchings/{id}/clear_queue/ - Clear queue
+    """
+    queryset = TableMatchingConfig.objects.all()
+    permission_classes = [AllowAny]  # Change to IsAuthenticated in production
+
+    def get_serializer_class(self):
+        if self.action == 'list':
+            return TableMatchingConfigListSerializer
+        return TableMatchingConfigSerializer
+
+    @action(detail=True, methods=['post'])
+    def match_target_record(self, request, pk=None):
+        """
+        Match a specific target record against all source tables
+
+        Body:
+        {
+            "target_record_id": 123,
+            "triggered_by": "manual"  # optional: 'manual', 'new_record', 'periodic', 'page_refresh'
+        }
+        """
+        from .table_matching_engine import TableMatchingEngine
+
+        config = self.get_object()
+        target_record_id = request.data.get('target_record_id')
+        triggered_by = request.data.get('triggered_by', 'manual')
+
+        if not target_record_id:
+            return Response({
+                'error': 'target_record_id is required'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            engine = TableMatchingEngine(config)
+            result = engine.match_target_record(
+                target_record_id=int(target_record_id),
+                triggered_by=triggered_by
+            )
+
+            return Response(result)
+
+        except Exception as e:
+            return Response({
+                'error': str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['post'])
+    def match_pending(self, request, pk=None):
+        """
+        Match all pending (NULL) records in target table
+
+        Body:
+        {
+            "limit": 100  # optional, default 100
+        }
+        """
+        from .table_matching_engine import TableMatchingEngine
+
+        config = self.get_object()
+        limit = request.data.get('limit', 100)
+
+        try:
+            engine = TableMatchingEngine(config)
+            result = engine.match_pending_records(limit=int(limit))
+
+            return Response(result)
+
+        except Exception as e:
+            return Response({
+                'error': str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['get'])
+    def queue_stats(self, request, pk=None):
+        """
+        Get queue statistics for this configuration
+        Returns count of pending records per source table
+        """
+        config = self.get_object()
+
+        try:
+            target_table_name = config.target_table.table_name
+            db_alias = config.target_table.database_alias
+
+            stats = {
+                'total_pending': 0,
+                'by_source_table': {}
+            }
+
+            with connections[db_alias].cursor() as cursor:
+                for source_table in config.source_tables.all():
+                    column_name = f"{source_table.table_name}_id"
+
+                    # Count NULL records for this source table
+                    cursor.execute(
+                        f"SELECT COUNT(*) FROM {target_table_name} WHERE {column_name} IS NULL"
+                    )
+                    count = cursor.fetchone()[0]
+
+                    stats['by_source_table'][source_table.table_name] = {
+                        'count': count,
+                        'column': column_name
+                    }
+                    stats['total_pending'] += count
+
+            # Update config queued_records count
+            config.queued_records = stats['total_pending']
+            config.save(update_fields=['queued_records'])
+
+            return Response(stats)
+
+        except Exception as e:
+            return Response({
+                'error': str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['post'])
+    def clear_queue(self, request, pk=None):
+        """
+        Clear queue (set NULL records to 0 or delete them)
+
+        Body:
+        {
+            "action": "set_zero" | "delete"  # default: set_zero
+        }
+        """
+        config = self.get_object()
+        action_type = request.data.get('action', 'set_zero')
+
+        try:
+            target_table_name = config.target_table.table_name
+            db_alias = config.target_table.database_alias
+
+            cleared_count = 0
+
+            with connections[db_alias].cursor() as cursor:
+                for source_table in config.source_tables.all():
+                    column_name = f"{source_table.table_name}_id"
+
+                    if action_type == 'delete':
+                        # Delete records with NULL
+                        cursor.execute(
+                            f"DELETE FROM {target_table_name} WHERE {column_name} IS NULL"
+                        )
+                    else:  # set_zero
+                        # Set NULL to 0
+                        cursor.execute(
+                            f"UPDATE {target_table_name} SET {column_name} = 0 WHERE {column_name} IS NULL"
+                        )
+
+                    cleared_count += cursor.rowcount
+
+            return Response({
+                'status': 'success',
+                'action': action_type,
+                'cleared_count': cleared_count
+            })
+
+        except Exception as e:
+            return Response({
+                'error': str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class TableMatchingRuleViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for managing table matching rules
+
+    Endpoints:
+    - GET /api/metadata/table-matching-rules/ - List all rules
+    - POST /api/metadata/table-matching-rules/ - Create new rule
+    - GET /api/metadata/table-matching-rules/{id}/ - Get rule details
+    - PUT/PATCH /api/metadata/table-matching-rules/{id}/ - Update rule
+    - DELETE /api/metadata/table-matching-rules/{id}/ - Delete rule
+    """
+    queryset = TableMatchingRule.objects.all()
+    serializer_class = TableMatchingRuleSerializer
+    permission_classes = [AllowAny]  # Change to IsAuthenticated in production
+
+    def get_queryset(self):
+        """Filter by config if provided"""
+        queryset = TableMatchingRule.objects.all()
+
+        config_id = self.request.query_params.get('config')
+        if config_id:
+            queryset = queryset.filter(config_id=config_id)
+
+        source_table_id = self.request.query_params.get('source_table')
+        if source_table_id:
+            queryset = queryset.filter(source_table_id=source_table_id)
+
+        return queryset.order_by('order', 'group_id')
+
+
+class TableMatchingLogViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    ViewSet for viewing table matching logs (read-only)
+
+    Endpoints:
+    - GET /api/metadata/table-matching-logs/ - List all logs
+    - GET /api/metadata/table-matching-logs/{id}/ - Get log details
+    - GET /api/metadata/table-matching-logs/statistics/ - Get matching statistics
+    """
+    queryset = TableMatchingLog.objects.all()
+    serializer_class = TableMatchingLogSerializer
+    permission_classes = [AllowAny]  # Change to IsAuthenticated in production
+
+    def get_queryset(self):
+        """Filter logs by various parameters"""
+        queryset = TableMatchingLog.objects.all()
+
+        # Filter by config
+        config_id = self.request.query_params.get('config')
+        if config_id:
+            queryset = queryset.filter(config_id=config_id)
+
+        # Filter by source table
+        source_table_id = self.request.query_params.get('source_table')
+        if source_table_id:
+            queryset = queryset.filter(source_table_id=source_table_id)
+
+        # Filter by status
+        status_filter = self.request.query_params.get('status')
+        if status_filter:
+            queryset = queryset.filter(status=status_filter)
+
+        # Filter by triggered_by
+        triggered_by = self.request.query_params.get('triggered_by')
+        if triggered_by:
+            queryset = queryset.filter(triggered_by=triggered_by)
+
+        # Filter by target_record_id
+        target_record_id = self.request.query_params.get('target_record_id')
+        if target_record_id:
+            queryset = queryset.filter(target_record_id=int(target_record_id))
+
+        # Filter by date range
+        start_date = self.request.query_params.get('start_date')
+        end_date = self.request.query_params.get('end_date')
+        if start_date:
+            queryset = queryset.filter(created_at__gte=start_date)
+        if end_date:
+            queryset = queryset.filter(created_at__lte=end_date)
+
+        return queryset.order_by('-created_at')
+
+    @action(detail=False, methods=['get'])
+    def statistics(self, request):
+        """
+        Get matching statistics
+
+        Returns summary statistics for all matching operations
+        """
+        config_id = request.query_params.get('config')
+
+        queryset = TableMatchingLog.objects.all()
+        if config_id:
+            queryset = queryset.filter(config_id=config_id)
+
+        # Count by status
+        status_counts = queryset.values('status').annotate(count=Count('id'))
+
+        # Average match score
+        avg_score = queryset.filter(match_score__isnull=False).aggregate(
+            avg=Avg('match_score')
+        )['avg']
+
+        # Average processing time
+        avg_processing_time = queryset.filter(processing_time_ms__isnull=False).aggregate(
+            avg=Avg('processing_time_ms')
+        )['avg']
+
+        # Triggered by counts
+        triggered_by_counts = queryset.values('triggered_by').annotate(count=Count('id'))
+
+        return Response({
+            'total_logs': queryset.count(),
+            'status_breakdown': {item['status']: item['count'] for item in status_counts},
+            'triggered_by_breakdown': {item['triggered_by']: item['count'] for item in triggered_by_counts},
+            'average_match_score': round(avg_score, 2) if avg_score else 0,
+            'average_processing_time_ms': round(avg_processing_time, 2) if avg_processing_time else 0,
+        })
