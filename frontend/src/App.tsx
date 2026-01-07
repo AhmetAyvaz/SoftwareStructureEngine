@@ -10,7 +10,6 @@ import { Bar, Line, Pie, Doughnut } from 'react-chartjs-2';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import Layout from './components/Layout';
 import DynamicTable from './components/DynamicTable';
-import DynamicDialog from './components/DynamicDialog';
 import GenelButtonDialog from './components/GenelButtonDialog';
 import SettingsPage from './pages/SettingsPage';
 import TablesListPage from './pages/TablesListPage';
@@ -47,11 +46,6 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 function AppRoutes() {
-  const [selectedRow, setSelectedRow] = useState<{
-    tableName: string;
-    rowId: number;
-  } | null>(null);
-
   return (
     <>
       <Routes>
@@ -65,13 +59,7 @@ function AppRoutes() {
                   <Route path="/" element={<Dashboard />} />
                   <Route
                     path="/table/:tableName"
-                    element={
-                      <TablePage
-                        onRowClick={(tableName, row) => {
-                          setSelectedRow({ tableName, rowId: row.id });
-                        }}
-                      />
-                    }
+                    element={<TablePage />}
                   />
                   <Route path="/tables" element={<TablesListPage />} />
                   <Route path="/pages" element={<TablesListPage />} />
@@ -83,17 +71,6 @@ function AppRoutes() {
                   <Route path="/matchings" element={<TableMatchingsPage />} />
                   <Route path="/reports" element={<ReportManagement />} />
                 </Routes>
-
-                {/* Global Dynamic Dialog */}
-                {selectedRow && (
-                  <DynamicDialog
-                    isOpen={!!selectedRow}
-                    onClose={() => setSelectedRow(null)}
-                    tableName={selectedRow.tableName}
-                    rowId={selectedRow.rowId}
-                    mode="view"
-                  />
-                )}
               </Layout>
             </ProtectedRoute>
           }
@@ -311,11 +288,7 @@ function DashboardReportDisplay({ report, results }: { report: any; results: any
   );
 }
 
-function TablePage({
-  onRowClick,
-}: {
-  onRowClick: (tableName: string, row: Record<string, any>) => void;
-}) {
+function TablePage() {
   // Extract table name from URL
   const tableName = window.location.pathname.split('/').pop() || '';
   const [selectedDialogButton, setSelectedDialogButton] = useState<any>(null);
@@ -404,7 +377,6 @@ function TablePage({
 
       <DynamicTable
         tableName={tableName}
-        onRowClick={(row) => onRowClick(tableName, row)}
       />
 
       {/* Genel Button Dialog */}

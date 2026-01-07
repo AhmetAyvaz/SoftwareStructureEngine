@@ -204,7 +204,7 @@ function UserFormModal({ user, roles, onClose, onSuccess }: any) {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const data = { ...formData };
+    const data: Record<string, any> = { ...formData };
     if (!data.password) delete data.password;
     mutation.mutate(data);
   }

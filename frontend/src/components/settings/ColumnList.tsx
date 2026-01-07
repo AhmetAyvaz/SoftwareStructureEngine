@@ -35,7 +35,7 @@ interface TableInfo {
 
 export default function ColumnList() {
   const [columns, setColumns] = useState<ColumnMetadata[]>([]);
-  const [tables, setTables] = useState<Record<number, TableInfo>>({});
+  const [tables, setTables] = useState<Record<number, TableInfo | string>>({});
   const [loading, setLoading] = useState(true);
   const [selectedTable, setSelectedTable] = useState<number | 'all'>('all');
   const [editingColumnId, setEditingColumnId] = useState<number | null>(null);
@@ -207,9 +207,10 @@ export default function ColumnList() {
               {uniqueTableIds.map((tableId) => {
                 const table = tables[tableId];
                 if (!table) return null;
+                const tableInfo = typeof table === 'string' ? { display_name: table, actual_db_table: '', is_shared: false } : table;
                 return (
                   <option key={tableId} value={tableId}>
-                    {table.display_name} ({table.actual_db_table}){table.is_shared ? ' 🔗' : ''}
+                    {tableInfo.display_name} {tableInfo.actual_db_table ? `(${tableInfo.actual_db_table})` : ''}{tableInfo.is_shared ? ' 🔗' : ''}
                   </option>
                 );
               })}
@@ -376,13 +377,16 @@ export default function ColumnList() {
             </tr>
           </thead>
           <tbody className="divide-y">
-            {filteredColumns.map((column) => (
+            {filteredColumns.map((column) => {
+              const tableEntry = tables[column.table];
+              const tableName = column.table_name || (typeof tableEntry === 'string' ? tableEntry : (tableEntry as TableInfo)?.display_name || '');
+              return (
               <tr key={column.id} className="hover:bg-gray-50 transition-colors">
                 <td className="px-4 py-3">
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center gap-2 text-sm">
                       <Table className="w-4 h-4 text-gray-400" />
-                      <span className="font-medium">{column.table_name || tables[column.table]}</span>
+                      <span className="font-medium">{tableName}</span>
                     </div>
                     {column.dialog_name && (
                       <div className="flex items-center gap-1 text-xs text-purple-600 bg-purple-50 px-2 py-0.5 rounded w-fit">
@@ -471,7 +475,8 @@ export default function ColumnList() {
                   </div>
                 </td>
               </tr>
-            ))}
+            );
+            })}
           </tbody>
         </table>
 

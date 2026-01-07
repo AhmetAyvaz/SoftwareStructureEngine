@@ -31,7 +31,7 @@ export type InputType =
   | 'color'
   | 'richtext';
 
-export type ButtonType = 'row' | 'global' | 'bulk';
+export type ButtonType = 'row' | 'global' | 'bulk' | 'genel';
 
 export type ButtonStyle = 'primary' | 'secondary' | 'success' | 'danger' | 'warning' | 'info';
 
@@ -59,6 +59,7 @@ export interface ColumnMetadata {
   is_filterable: boolean;
   is_required: boolean;
   is_unique: boolean;
+  is_editable?: boolean;
   max_length?: number;
   min_value?: number;
   max_value?: number;
@@ -108,9 +109,16 @@ export interface ButtonMetadata {
   dialog_config?: { fields: any[] };
   // Button action type fields
   button_action_type?: ButtonActionType;
+  button_action_types?: string[];
   status_direction?: 'forward' | 'backward';
   target_column?: string;
   droplist_lock_mode?: 'lock' | 'unlock';
+  dropdown_target_column?: string;
+  display_mode?: 'text_only' | 'icon_only' | 'icon_text';
+  // Dialog filtering fields
+  dialog_filter_enabled?: boolean;
+  dialog_filter_column?: string;
+  row_id_source_column?: string;
 }
 
 export interface PermissionMetadata {
@@ -131,6 +139,8 @@ export interface TableMetadata {
   allow_export_pdf: boolean;
   allow_export_excel: boolean;
   form_mode: FormMode;
+  default_sort_column?: string;
+  default_sort_order?: 'asc' | 'desc';
   columns: ColumnMetadata[];
   buttons: ButtonMetadata[];
   permissions: PermissionMetadata[];

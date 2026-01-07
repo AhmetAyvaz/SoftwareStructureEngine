@@ -38,6 +38,7 @@ services:
     environment:
       - DEBUG=True
       - SECRET_KEY=django-insecure-dev-key-change-in-production
+      - ALLOWED_HOSTS=*
       - DB_NAME=megayapi_master
       - DB_USER=postgres
       - DB_PASSWORD=postgres

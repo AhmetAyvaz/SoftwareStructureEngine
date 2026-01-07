@@ -48,6 +48,7 @@ interface TableDefinition {
   allow_export_pdf: boolean;
   allow_export_excel: boolean;
   display_location: 'page' | 'dialog_only';
+  display_days_limit?: number;
   // Parent/Child Configuration
   is_parent?: boolean;
   is_child?: boolean;

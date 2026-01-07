@@ -813,16 +813,21 @@ class IntegrationEngine:
             placeholders = ', '.join(['%s'] * len(values))
             columns_str = ', '.join(columns)
 
-            query = f"INSERT INTO {self.config.target_table} ({columns_str}) VALUES ({placeholders})"
+            # Use RETURNING id for PostgreSQL compatibility
+            query = f"INSERT INTO {self.config.target_table} ({columns_str}) VALUES ({placeholders}) RETURNING id"
 
             logger.info(f"Executing INSERT query: {query}")
             logger.info(f"With values: {values}")
 
-            with connections['default'].cursor() as cursor:
+            # Use dynamic_tables connection for dynamic tables
+            db_alias = 'dynamic_tables' if 'dynamic_tables' in connections else 'default'
+            
+            with connections[db_alias].cursor() as cursor:
                 cursor.execute(query, values)
-
-                # Get the last inserted row ID
-                new_id = cursor.lastrowid
+                
+                # Get the returned ID from RETURNING clause (PostgreSQL)
+                result = cursor.fetchone()
+                new_id = result[0] if result else None
 
                 logger.info(f"Successfully created new record with ID: {new_id}")
                 return new_id

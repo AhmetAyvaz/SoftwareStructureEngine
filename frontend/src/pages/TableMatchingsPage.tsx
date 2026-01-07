@@ -5,7 +5,7 @@ import {
   Link2, Plus, Trash2, Edit2, Play, RefreshCw, Settings,
   Activity, AlertCircle, CheckCircle, Clock, Database, Filter,
   ChevronDown, ChevronUp, BarChart3, Table2, GitBranch, XCircle,
-  Loader2, Target, Box, TrendingUp, Calendar, Users
+  Loader2, Target, Box, TrendingUp, Calendar, Users, Eye, X
 } from 'lucide-react';
 
 const API_BASE_URL = 'http://localhost:8000/api';
@@ -125,6 +125,9 @@ const TableMatchingsPage: React.FC = () => {
   // UI states
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [showRulesDialog, setShowRulesDialog] = useState(false);
+  const [showViewDialog, setShowViewDialog] = useState(false);
+  const [showEditDialog, setShowEditDialog] = useState(false);
+  const [viewingConfig, setViewingConfig] = useState<TableMatchingConfig | null>(null);
   const [expandedConfigs, setExpandedConfigs] = useState<Set<number>>(new Set());
 
   // Rules management state
@@ -472,11 +475,7 @@ const TableMatchingsPage: React.FC = () => {
                   .map((config: TableMatchingConfig) => (
                     <div
                       key={config.id}
-                      className="border rounded-lg p-4 hover:shadow-md transition-shadow cursor-pointer"
-                      onClick={() => {
-                        setSelectedConfig(config);
-                        setActiveTab('configs');
-                      }}
+                      className="border rounded-lg p-4 hover:shadow-md transition-shadow"
                     >
                       <div className="flex items-start justify-between">
                         <div className="flex-1">
@@ -495,6 +494,58 @@ const TableMatchingsPage: React.FC = () => {
                               <TrendingUp className="w-3 h-3" />
                               %{config.match_success_rate} başarı
                             </span>
+                          </div>
+                          {/* Action Buttons */}
+                          <div className="flex items-center gap-2 mt-3">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setViewingConfig(config);
+                                setShowViewDialog(true);
+                              }}
+                              className="flex items-center gap-1 px-3 py-1.5 text-sm bg-blue-100 text-blue-700 rounded-lg hover:bg-blue-200 transition-colors"
+                            >
+                              <Eye className="w-4 h-4" />
+                              Aç
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setViewingConfig(config);
+                                setFormData({
+                                  name: config.name,
+                                  description: config.description,
+                                  target_table: config.target_table,
+                                  source_tables: config.source_tables,
+                                  min_score_threshold: config.min_score_threshold,
+                                  auto_match_enabled: config.auto_match_enabled,
+                                  trigger_on_new_record: config.trigger_on_new_record,
+                                  trigger_on_update: config.trigger_on_update,
+                                  trigger_on_page_refresh: config.trigger_on_page_refresh,
+                                  periodic_matching_enabled: config.periodic_matching_enabled,
+                                  periodic_interval_minutes: config.periodic_interval_minutes,
+                                  on_multiple_matches: config.on_multiple_matches,
+                                  on_no_match: config.on_no_match,
+                                  is_active: config.is_active,
+                                });
+                                setRules(config.rules || []);
+                                setShowEditDialog(true);
+                              }}
+                              className="flex items-center gap-1 px-3 py-1.5 text-sm bg-amber-100 text-amber-700 rounded-lg hover:bg-amber-200 transition-colors"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                              Güncelle
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                matchPendingMutation.mutate(config.id);
+                              }}
+                              className="flex items-center gap-1 px-3 py-1.5 text-sm bg-green-100 text-green-700 rounded-lg hover:bg-green-200 transition-colors"
+                            >
+                              <Play className="w-4 h-4" />
+                              Eşleştir
+                            </button>
                           </div>
                         </div>
                         <div className="flex flex-col items-end gap-2">
@@ -1051,6 +1102,534 @@ const TableMatchingsPage: React.FC = () => {
     );
   };
 
+  // ============================================================================
+  // VIEW CONFIG DIALOG - Konfigürasyon Detaylarını Görüntüleme
+  // ============================================================================
+  const renderViewDialog = () => {
+    if (!showViewDialog || !viewingConfig) return null;
+
+    return (
+      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div className="bg-white rounded-lg shadow-xl max-w-4xl w-full max-h-[90vh] overflow-auto">
+          {/* Header */}
+          <div className="bg-gradient-to-r from-blue-600 to-blue-700 text-white px-6 py-4 flex items-center justify-between rounded-t-lg">
+            <div className="flex items-center gap-3">
+              <Eye className="w-6 h-6" />
+              <div>
+                <h2 className="text-xl font-bold">{viewingConfig.name}</h2>
+                <p className="text-blue-100 text-sm">Konfigürasyon Detayları</p>
+              </div>
+            </div>
+            <button
+              onClick={() => {
+                setShowViewDialog(false);
+                setViewingConfig(null);
+              }}
+              className="text-white hover:bg-white/20 p-2 rounded-lg transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Content */}
+          <div className="p-6 space-y-6">
+            {/* Genel Bilgiler */}
+            <div className="bg-gray-50 rounded-lg p-4">
+              <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
+                <Settings className="w-4 h-4" />
+                Genel Bilgiler
+              </h3>
+              <div className="grid grid-cols-2 gap-4 text-sm">
+                <div>
+                  <span className="text-gray-500">Konfigürasyon Adı:</span>
+                  <p className="font-medium">{viewingConfig.name}</p>
+                </div>
+                <div>
+                  <span className="text-gray-500">Durum:</span>
+                  <p className={`font-medium ${viewingConfig.is_active ? 'text-green-600' : 'text-red-600'}`}>
+                    {viewingConfig.is_active ? '✓ Aktif' : '✗ Pasif'}
+                  </p>
+                </div>
+                <div className="col-span-2">
+                  <span className="text-gray-500">Açıklama:</span>
+                  <p className="font-medium">{viewingConfig.description || '-'}</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Tablo Bilgileri */}
+            <div className="bg-blue-50 rounded-lg p-4">
+              <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
+                <Table2 className="w-4 h-4" />
+                Tablo Bilgileri
+              </h3>
+              <div className="grid grid-cols-2 gap-4 text-sm">
+                <div>
+                  <span className="text-gray-500">Hedef Tablo:</span>
+                  <p className="font-medium text-blue-700">{viewingConfig.target_table_display}</p>
+                </div>
+                <div>
+                  <span className="text-gray-500">Kaynak Tablolar:</span>
+                  <div className="flex flex-wrap gap-1 mt-1">
+                    {viewingConfig.source_tables_data?.map((t: TableMetadata) => (
+                      <span key={t.id} className="px-2 py-0.5 bg-blue-200 text-blue-800 rounded text-xs">
+                        {t.display_name || t.table_name}
+                      </span>
+                    )) || <span className="text-gray-400">-</span>}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Eşleştirme Ayarları */}
+            <div className="bg-green-50 rounded-lg p-4">
+              <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
+                <Target className="w-4 h-4" />
+                Eşleştirme Ayarları
+              </h3>
+              <div className="grid grid-cols-2 gap-4 text-sm">
+                <div>
+                  <span className="text-gray-500">Minimum Skor Eşiği:</span>
+                  <p className="font-medium">%{viewingConfig.min_score_threshold}</p>
+                </div>
+                <div>
+                  <span className="text-gray-500">Çoklu Eşleşme:</span>
+                  <p className="font-medium">
+                    {viewingConfig.on_multiple_matches === 'best_match' ? 'En iyi eşleşme' :
+                     viewingConfig.on_multiple_matches === 'first_match' ? 'İlk eşleşme' :
+                     viewingConfig.on_multiple_matches === 'all_matches' ? 'Tüm eşleşmeler' : viewingConfig.on_multiple_matches}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-gray-500">Eşleşme Yoksa:</span>
+                  <p className="font-medium">
+                    {viewingConfig.on_no_match === 'queue' ? 'Kuyruğa al' :
+                     viewingConfig.on_no_match === 'log_error' ? 'Hata logla' :
+                     viewingConfig.on_no_match === 'skip' ? 'Atla' : viewingConfig.on_no_match}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-gray-500">Periyodik Interval:</span>
+                  <p className="font-medium">{viewingConfig.periodic_interval_minutes} dakika</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Tetikleyiciler */}
+            <div className="bg-amber-50 rounded-lg p-4">
+              <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
+                <Activity className="w-4 h-4" />
+                Tetikleyiciler
+              </h3>
+              <div className="flex flex-wrap gap-3">
+                <span className={`px-3 py-1.5 rounded-full text-sm ${viewingConfig.auto_match_enabled ? 'bg-green-200 text-green-800' : 'bg-gray-200 text-gray-600'}`}>
+                  {viewingConfig.auto_match_enabled ? '✓' : '✗'} Otomatik Eşleştirme
+                </span>
+                <span className={`px-3 py-1.5 rounded-full text-sm ${viewingConfig.trigger_on_new_record ? 'bg-green-200 text-green-800' : 'bg-gray-200 text-gray-600'}`}>
+                  {viewingConfig.trigger_on_new_record ? '✓' : '✗'} Yeni Kayıtta
+                </span>
+                <span className={`px-3 py-1.5 rounded-full text-sm ${viewingConfig.trigger_on_update ? 'bg-green-200 text-green-800' : 'bg-gray-200 text-gray-600'}`}>
+                  {viewingConfig.trigger_on_update ? '✓' : '✗'} Güncelleme
+                </span>
+                <span className={`px-3 py-1.5 rounded-full text-sm ${viewingConfig.trigger_on_page_refresh ? 'bg-green-200 text-green-800' : 'bg-gray-200 text-gray-600'}`}>
+                  {viewingConfig.trigger_on_page_refresh ? '✓' : '✗'} Sayfa Yenileme
+                </span>
+                <span className={`px-3 py-1.5 rounded-full text-sm ${viewingConfig.periodic_matching_enabled ? 'bg-green-200 text-green-800' : 'bg-gray-200 text-gray-600'}`}>
+                  {viewingConfig.periodic_matching_enabled ? '✓' : '✗'} Periyodik
+                </span>
+              </div>
+            </div>
+
+            {/* İstatistikler */}
+            <div className="bg-purple-50 rounded-lg p-4">
+              <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
+                <BarChart3 className="w-4 h-4" />
+                İstatistikler
+              </h3>
+              <div className="grid grid-cols-4 gap-4 text-center">
+                <div className="bg-white rounded-lg p-3">
+                  <p className="text-2xl font-bold text-gray-800">{viewingConfig.total_attempts}</p>
+                  <p className="text-xs text-gray-500">Toplam Deneme</p>
+                </div>
+                <div className="bg-white rounded-lg p-3">
+                  <p className="text-2xl font-bold text-green-600">{viewingConfig.successful_matches}</p>
+                  <p className="text-xs text-gray-500">Başarılı</p>
+                </div>
+                <div className="bg-white rounded-lg p-3">
+                  <p className="text-2xl font-bold text-red-600">{viewingConfig.failed_matches}</p>
+                  <p className="text-xs text-gray-500">Başarısız</p>
+                </div>
+                <div className="bg-white rounded-lg p-3">
+                  <p className="text-2xl font-bold text-orange-600">{viewingConfig.queued_records}</p>
+                  <p className="text-xs text-gray-500">Kuyrukta</p>
+                </div>
+              </div>
+              <div className="mt-3 text-center">
+                <p className="text-sm text-gray-600">
+                  Başarı Oranı: <span className="font-bold text-purple-700">%{viewingConfig.match_success_rate.toFixed(1)}</span>
+                </p>
+                {viewingConfig.last_execution && (
+                  <p className="text-xs text-gray-500 mt-1">
+                    Son Çalışma: {new Date(viewingConfig.last_execution).toLocaleString('tr-TR')}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Eşleştirme Kuralları */}
+            <div className="bg-gray-50 rounded-lg p-4">
+              <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
+                <GitBranch className="w-4 h-4" />
+                Eşleştirme Kuralları ({viewingConfig.rules?.length || 0})
+              </h3>
+              {viewingConfig.rules && viewingConfig.rules.length > 0 ? (
+                <div className="space-y-2">
+                  {viewingConfig.rules.map((rule: TableMatchingRule, idx: number) => (
+                    <div key={rule.id || idx} className="bg-white border rounded-lg p-3 flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <span className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold">
+                          {idx + 1}
+                        </span>
+                        <div>
+                          <p className="font-medium text-sm">
+                            <span className="text-blue-600">{rule.source_field}</span>
+                            <span className="mx-2 text-gray-400">{OPERATORS.find(o => o.value === rule.operator)?.label || rule.operator}</span>
+                            <span className="text-green-600">{rule.target_field}</span>
+                          </p>
+                          <p className="text-xs text-gray-500">
+                            Kaynak: {rule.source_table_display || rule.source_table_name || `Tablo #${rule.source_table}`} |
+                            Ağırlık: {rule.weight} |
+                            {rule.is_required ? ' Zorunlu' : ' Opsiyonel'}
+                          </p>
+                        </div>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded text-xs ${rule.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
+                        {rule.is_active ? 'Aktif' : 'Pasif'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-gray-500 text-center py-4">Henüz kural tanımlanmamış</p>
+              )}
+            </div>
+          </div>
+
+          {/* Footer */}
+          <div className="border-t px-6 py-4 flex justify-end gap-3">
+            <button
+              onClick={() => {
+                setShowViewDialog(false);
+                setFormData({
+                  name: viewingConfig.name,
+                  description: viewingConfig.description,
+                  target_table: viewingConfig.target_table,
+                  source_tables: viewingConfig.source_tables,
+                  min_score_threshold: viewingConfig.min_score_threshold,
+                  auto_match_enabled: viewingConfig.auto_match_enabled,
+                  trigger_on_new_record: viewingConfig.trigger_on_new_record,
+                  trigger_on_update: viewingConfig.trigger_on_update,
+                  trigger_on_page_refresh: viewingConfig.trigger_on_page_refresh,
+                  periodic_matching_enabled: viewingConfig.periodic_matching_enabled,
+                  periodic_interval_minutes: viewingConfig.periodic_interval_minutes,
+                  on_multiple_matches: viewingConfig.on_multiple_matches,
+                  on_no_match: viewingConfig.on_no_match,
+                  is_active: viewingConfig.is_active,
+                });
+                setRules(viewingConfig.rules || []);
+                setShowEditDialog(true);
+              }}
+              className="px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 flex items-center gap-2"
+            >
+              <Edit2 className="w-4 h-4" />
+              Düzenle
+            </button>
+            <button
+              onClick={() => {
+                setShowViewDialog(false);
+                setViewingConfig(null);
+              }}
+              className="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300"
+            >
+              Kapat
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // ============================================================================
+  // EDIT CONFIG DIALOG - Konfigürasyon Düzenleme
+  // ============================================================================
+  const renderEditDialog = () => {
+    if (!showEditDialog || !viewingConfig) return null;
+
+    return (
+      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div className="bg-white rounded-lg shadow-xl max-w-4xl w-full max-h-[90vh] overflow-auto">
+          {/* Header */}
+          <div className="bg-gradient-to-r from-amber-500 to-amber-600 text-white px-6 py-4 flex items-center justify-between rounded-t-lg">
+            <div className="flex items-center gap-3">
+              <Edit2 className="w-6 h-6" />
+              <div>
+                <h2 className="text-xl font-bold">Konfigürasyon Güncelle</h2>
+                <p className="text-amber-100 text-sm">{viewingConfig.name}</p>
+              </div>
+            </div>
+            <button
+              onClick={() => {
+                setShowEditDialog(false);
+                setViewingConfig(null);
+              }}
+              className="text-white hover:bg-white/20 p-2 rounded-lg transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Content */}
+          <div className="p-6 space-y-6">
+            {/* Temel Bilgiler */}
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Konfigürasyon Adı</label>
+                <input
+                  type="text"
+                  value={formData.name || ''}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Minimum Skor Eşiği (%)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={formData.min_score_threshold || 70}
+                  onChange={(e) => setFormData({ ...formData, min_score_threshold: parseInt(e.target.value) })}
+                  className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Açıklama</label>
+              <textarea
+                value={formData.description || ''}
+                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                rows={2}
+                className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
+              />
+            </div>
+
+            {/* Tablolar */}
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Hedef Tablo</label>
+                <select
+                  value={formData.target_table || 0}
+                  onChange={(e) => setFormData({ ...formData, target_table: parseInt(e.target.value) })}
+                  className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
+                >
+                  <option value={0}>Seçiniz...</option>
+                  {tables.map((t: TableMetadata) => (
+                    <option key={t.id} value={t.id}>{t.display_name || t.table_name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Kaynak Tablolar</label>
+                <select
+                  multiple
+                  value={(formData.source_tables || []).map(String)}
+                  onChange={(e) => {
+                    const selected = Array.from(e.target.selectedOptions, option => parseInt(option.value));
+                    setFormData({ ...formData, source_tables: selected });
+                  }}
+                  className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500 min-h-[100px]"
+                >
+                  {tables.map((t: TableMetadata) => (
+                    <option key={t.id} value={t.id}>{t.display_name || t.table_name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Davranış Ayarları */}
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Çoklu Eşleşmede</label>
+                <select
+                  value={formData.on_multiple_matches || 'best_match'}
+                  onChange={(e) => setFormData({ ...formData, on_multiple_matches: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
+                >
+                  <option value="best_match">En iyi eşleşmeyi seç</option>
+                  <option value="first_match">İlk eşleşmeyi seç</option>
+                  <option value="all_matches">Tüm eşleşmeleri kaydet</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Eşleşme Yoksa</label>
+                <select
+                  value={formData.on_no_match || 'queue'}
+                  onChange={(e) => setFormData({ ...formData, on_no_match: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
+                >
+                  <option value="queue">Kuyruğa al</option>
+                  <option value="log_error">Hata logla</option>
+                  <option value="skip">Atla</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Tetikleyiciler */}
+            <div className="bg-gray-50 rounded-lg p-4">
+              <h4 className="font-medium text-gray-700 mb-3">Tetikleyiciler</h4>
+              <div className="grid grid-cols-3 gap-4">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.auto_match_enabled}
+                    onChange={(e) => setFormData({ ...formData, auto_match_enabled: e.target.checked })}
+                    className="w-4 h-4 text-amber-600 rounded focus:ring-amber-500"
+                  />
+                  <span className="text-sm">Otomatik Eşleştirme</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.trigger_on_new_record}
+                    onChange={(e) => setFormData({ ...formData, trigger_on_new_record: e.target.checked })}
+                    className="w-4 h-4 text-amber-600 rounded focus:ring-amber-500"
+                  />
+                  <span className="text-sm">Yeni Kayıtta Tetikle</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.trigger_on_update}
+                    onChange={(e) => setFormData({ ...formData, trigger_on_update: e.target.checked })}
+                    className="w-4 h-4 text-amber-600 rounded focus:ring-amber-500"
+                  />
+                  <span className="text-sm">Güncellemede Tetikle</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.trigger_on_page_refresh}
+                    onChange={(e) => setFormData({ ...formData, trigger_on_page_refresh: e.target.checked })}
+                    className="w-4 h-4 text-amber-600 rounded focus:ring-amber-500"
+                  />
+                  <span className="text-sm">Sayfa Yenilemede</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.periodic_matching_enabled}
+                    onChange={(e) => setFormData({ ...formData, periodic_matching_enabled: e.target.checked })}
+                    className="w-4 h-4 text-amber-600 rounded focus:ring-amber-500"
+                  />
+                  <span className="text-sm">Periyodik Çalıştır</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.is_active}
+                    onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
+                    className="w-4 h-4 text-amber-600 rounded focus:ring-amber-500"
+                  />
+                  <span className="text-sm">Aktif</span>
+                </label>
+              </div>
+              {formData.periodic_matching_enabled && (
+                <div className="mt-3">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Periyodik Interval (dakika)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={formData.periodic_interval_minutes || 5}
+                    onChange={(e) => setFormData({ ...formData, periodic_interval_minutes: parseInt(e.target.value) })}
+                    className="w-32 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Mevcut Kurallar */}
+            <div className="bg-blue-50 rounded-lg p-4">
+              <div className="flex items-center justify-between mb-3">
+                <h4 className="font-medium text-gray-700">Eşleştirme Kuralları ({rules.length})</h4>
+                <button
+                  onClick={() => {
+                    setSelectedConfig(viewingConfig);
+                    setShowRulesDialog(true);
+                  }}
+                  className="text-sm text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                >
+                  <Settings className="w-4 h-4" />
+                  Kuralları Düzenle
+                </button>
+              </div>
+              {rules.length > 0 ? (
+                <div className="space-y-2 max-h-48 overflow-auto">
+                  {rules.map((rule, idx) => (
+                    <div key={rule.id || idx} className="bg-white border rounded p-2 text-sm flex items-center justify-between">
+                      <span>
+                        <span className="text-blue-600 font-medium">{rule.source_field}</span>
+                        <span className="mx-1 text-gray-400">=</span>
+                        <span className="text-green-600 font-medium">{rule.target_field}</span>
+                      </span>
+                      <span className="text-xs text-gray-500">Ağırlık: {rule.weight}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-gray-500 text-sm text-center py-2">Kural yok</p>
+              )}
+            </div>
+          </div>
+
+          {/* Footer */}
+          <div className="border-t px-6 py-4 flex justify-end gap-3">
+            <button
+              onClick={() => {
+                setShowEditDialog(false);
+                setViewingConfig(null);
+              }}
+              className="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300"
+            >
+              İptal
+            </button>
+            <button
+              onClick={() => {
+                // Update mutation
+                saveConfigMutation.mutate({
+                  id: viewingConfig.id,
+                  ...formData,
+                  rules: rules
+                });
+                setShowEditDialog(false);
+                setViewingConfig(null);
+              }}
+              disabled={saveConfigMutation.isPending}
+              className="px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 flex items-center gap-2 disabled:opacity-50"
+            >
+              {saveConfigMutation.isPending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <CheckCircle className="w-4 h-4" />
+              )}
+              Güncelle
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const renderRulesDialog = () => {
     if (!showRulesDialog || !selectedConfig) return null;
 
@@ -1417,6 +1996,8 @@ const TableMatchingsPage: React.FC = () => {
       {/* Dialogs */}
       {renderCreateEditDialog()}
       {renderRulesDialog()}
+      {renderViewDialog()}
+      {renderEditDialog()}
     </div>
   );
 };

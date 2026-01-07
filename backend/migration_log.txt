@@ -1,0 +1,371 @@
+[2026-01-07 15:27:05] [INFO] ============================================================
+[2026-01-07 15:27:05] [INFO] SQLite -> PostgreSQL Veri Taşıma Başlıyor
+[2026-01-07 15:27:05] [INFO] ============================================================
+[2026-01-07 15:27:05] [INFO] SQLite bağlantısı başarılı: /app/db.sqlite3
+[2026-01-07 15:27:05] [INFO] Django migrations çalıştırılıyor...
+[2026-01-07 15:27:05] [INFO] Django migrations tamamlandı
+[2026-01-07 15:27:05] [INFO] SQLite'da 62 tablo bulundu
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: auth_user
+[2026-01-07 15:27:05] [INFO] Tablo taşındı: auth_user - 2 eklendi, 0 atlandı
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: auth_group
+[2026-01-07 15:27:05] [INFO] Tablo boş, atlanıyor: auth_group
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: auth_permission
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (auth_permission): insert or update on table "auth_permission" violates foreign key constraint "auth_permission_content_type_id_2f476e4b_fk_django_co"
+DETAIL:  Key (content_type_id)=(45) is not present in table "django_content_type".
+
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (auth_permission): insert or update on table "auth_permission" violates foreign key constraint "auth_permission_content_type_id_2f476e4b_fk_django_co"
+DETAIL:  Key (content_type_id)=(45) is not present in table "django_content_type".
+
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (auth_permission): insert or update on table "auth_permission" violates foreign key constraint "auth_permission_content_type_id_2f476e4b_fk_django_co"
+DETAIL:  Key (content_type_id)=(45) is not present in table "django_content_type".
+
+[2026-01-07 15:27:05] [INFO] Tablo taşındı: auth_permission - 176 eklendi, 32 atlandı
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: auth_group_permissions
+[2026-01-07 15:27:05] [INFO] Tablo boş, atlanıyor: auth_group_permissions
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: auth_user_groups
+[2026-01-07 15:27:05] [INFO] Tablo boş, atlanıyor: auth_user_groups
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: auth_user_user_permissions
+[2026-01-07 15:27:05] [INFO] Tablo boş, atlanıyor: auth_user_user_permissions
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: django_content_type
+[2026-01-07 15:27:05] [INFO] Tablo taşındı: django_content_type - 52 eklendi, 0 atlandı
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: django_session
+[2026-01-07 15:27:05] [INFO] Tablo boş, atlanıyor: django_session
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: table_metadata
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (table_metadata): column "allow_export_pdf" is of type boolean but expression is of type integer
+LINE 3: ...i araçlar tanımlanmaktadır', 'default', '🌟', 25, 1, 1, '202...
+                                                             ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (table_metadata): column "allow_export_pdf" is of type boolean but expression is of type integer
+LINE 3: ...', 'Kullanıcı Atama', '', 'default', '👨‍💼', 25, 1, 1, '202...
+                                                             ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (table_metadata): column "allow_export_pdf" is of type boolean but expression is of type integer
+LINE 3: ...rol_atama', 'Rol Atama', '', 'default', '📋', 25, 1, 1, '202...
+                                                             ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:05] [INFO] Tablo taşındı: table_metadata - 0 eklendi, 8 atlandı
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: column_metadata
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (column_metadata): column "is_visible_in_table" is of type boolean but expression is of type integer
+LINE 3: ...      VALUES (95, 'id', 'ID', 'number', 'number', 1, 0, true...
+                                                             ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (column_metadata): column "is_visible_in_table" is of type boolean but expression is of type integer
+LINE 3: ...ka_numarasi', 'Plaka Numarası', 'string', 'text', 1, 1, true...
+                                                             ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (column_metadata): column "is_visible_in_table" is of type boolean but expression is of type integer
+LINE 3: ...igi', 'Abonelik Zaman Aralığı', 'string', 'text', 1, 1, true...
+                                                             ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:05] [INFO] Tablo taşındı: column_metadata - 0 eklendi, 44 atlandı
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: button_metadata
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (button_metadata): can't adapt type 'dict'
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (button_metadata): can't adapt type 'dict'
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (button_metadata): column "requires_confirmation" is of type boolean but expression is of type integer
+LINE 3: ...', 'primary', 'Plus', 'system_change_status', '', 0, '', 0, ...
+                                                             ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:05] [INFO] Tablo taşındı: button_metadata - 0 eklendi, 9 atlandı
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: dialog_metadata
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (dialog_metadata): column "closable" is of type boolean but expression is of type integer
+LINE 3: ... 'Kayıt Ekle', '', 'modal', 'md', '', NULL, NULL, 1, 1, 1, '...
+                                                             ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (dialog_metadata): column "closable" is of type boolean but expression is of type integer
+LINE 3: ...erileri gösterir', 'modal', 'md', '', NULL, NULL, 1, 1, 1, '...
+                                                             ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:05] [INFO] Tablo taşındı: dialog_metadata - 0 eklendi, 2 atlandı
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: field_metadata
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (field_metadata): insert or update on table "field_metadata" violates foreign key constraint "field_metadata_table_id_e41f5a00_fk_table_metadata_id"
+DETAIL:  Key (table_id)=(33) is not present in table "table_metadata".
+
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (field_metadata): insert or update on table "field_metadata" violates foreign key constraint "field_metadata_table_id_e41f5a00_fk_table_metadata_id"
+DETAIL:  Key (table_id)=(33) is not present in table "table_metadata".
+
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (field_metadata): insert or update on table "field_metadata" violates foreign key constraint "field_metadata_table_id_e41f5a00_fk_table_metadata_id"
+DETAIL:  Key (table_id)=(33) is not present in table "table_metadata".
+
+[2026-01-07 15:27:05] [INFO] Tablo taşındı: field_metadata - 0 eklendi, 6 atlandı
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: row_metadata
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (row_metadata): can't adapt type 'dict'
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (row_metadata): can't adapt type 'dict'
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (row_metadata): can't adapt type 'dict'
+[2026-01-07 15:27:05] [INFO] Tablo taşındı: row_metadata - 0 eklendi, 40 atlandı
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: permission_metadata
+[2026-01-07 15:27:05] [INFO] Tablo boş, atlanıyor: permission_metadata
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: integration_configs
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (integration_configs): can't adapt type 'dict'
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (integration_configs): can't adapt type 'dict'
+[2026-01-07 15:27:05] [INFO] Tablo taşındı: integration_configs - 0 eklendi, 2 atlandı
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: integration_logs
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (integration_logs): can't adapt type 'dict'
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (integration_logs): can't adapt type 'dict'
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (integration_logs): can't adapt type 'dict'
+[2026-01-07 15:27:05] [INFO] Tablo taşındı: integration_logs - 0 eklendi, 3 atlandı
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: integration_rules
+[2026-01-07 15:27:05] [INFO] Tablo boş, atlanıyor: integration_rules
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: user_profiles
+[2026-01-07 15:27:05] [INFO] Tablo oluşturuldu: user_profiles
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (user_profiles): can't adapt type 'dict'
+[2026-01-07 15:27:05] [WARNING] Satır ekleme hatası (user_profiles): can't adapt type 'dict'
+[2026-01-07 15:27:05] [INFO] Tablo taşındı: user_profiles - 0 eklendi, 2 atlandı
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: role_extended
+[2026-01-07 15:27:05] [ERROR] Tablo oluşturma hatası (role_extended): column "can_view_pages" is of type boolean but default expression is of type integer
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: login_history
+[2026-01-07 15:27:05] [ERROR] Tablo oluşturma hatası (login_history): column "is_successful" is of type boolean but default expression is of type integer
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:05] [INFO] Tablo taşınıyor: pages_page
+[2026-01-07 15:27:06] [ERROR] Tablo oluşturma hatası (pages_page): column "allow_create" is of type boolean but default expression is of type integer
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: pages_pagebutton
+[2026-01-07 15:27:06] [ERROR] Tablo oluşturma hatası (pages_pagebutton): column "requires_confirmation" is of type boolean but default expression is of type integer
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: company_databases
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: company_databases
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: app_customization
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: app_customization - 1 eklendi, 0 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: smtp_settings
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (smtp_settings): column "use_tls" is of type boolean but expression is of type integer
+LINE 3: ... 465, 'krmtlhsoft@gmail.com', 'hujvmrhuxqrcfhen', 0, 1, 'krm...
+                                                             ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: smtp_settings - 0 eklendi, 1 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: email_templates
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (email_templates): column "recipients" is of type jsonb but expression is of type text[]
+LINE 3: ...      VALUES (5, 'deneme2 - 03.01.2026 19:14:12', ARRAY['ahm...
+                                                             ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: email_templates - 0 eklendi, 1 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: email_logs
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (email_logs): column "recipients" is of type jsonb but expression is of type text[]
+LINE 3:                     VALUES (2, ARRAY['ahmettuayvaz@gmail.com...
+                                       ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (email_logs): column "recipients" is of type jsonb but expression is of type text[]
+LINE 3:                     VALUES (3, ARRAY['ahmettuayvaz@gmail.com...
+                                       ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: email_logs - 0 eklendi, 2 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: error_logs
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (error_logs): can't adapt type 'dict'
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (error_logs): can't adapt type 'dict'
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (error_logs): can't adapt type 'dict'
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: error_logs - 0 eklendi, 666 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: table_matching_configs
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (table_matching_configs): column "auto_match_enabled" is of type boolean but expression is of type integer
+LINE 3:                     VALUES (4, 'DENEME', '', 70, 1, 1, 0, 1,...
+                                                         ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: table_matching_configs - 0 eklendi, 1 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: table_matching_rules
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (table_matching_rules): column "apply_transformations" is of type boolean but expression is of type integer
+LINE 3: ...ka_1', 'plaka', 'equals', '', 10, true, 0, 'AND', 1, '{}', 0...
+                                                             ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: table_matching_rules - 0 eklendi, 1 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: table_matching_logs
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (table_matching_logs): can't adapt type 'dict'
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (table_matching_logs): can't adapt type 'dict'
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: table_matching_logs - 0 eklendi, 2 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: report_metadata
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (report_metadata): can't adapt type 'dict'
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (report_metadata): can't adapt type 'dict'
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (report_metadata): can't adapt type 'dict'
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: report_metadata - 0 eklendi, 15 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: report_join
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: report_join
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: report_parameter
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: report_parameter
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: records
+[2026-01-07 15:27:06] [INFO] Tablo oluşturuldu: records
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (records): invalid input syntax for type integer: ""
+LINE 3:                     VALUES (35, '', '', '', '', NULL, NULL, ...
+                                                    ^
+
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (records): invalid input syntax for type integer: ""
+LINE 3:                     VALUES (36, '', '', '', '', NULL, NULL, ...
+                                                    ^
+
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: records - 39 eklendi, 2 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: records_from_camera
+[2026-01-07 15:27:06] [INFO] Tablo oluşturuldu: records_from_camera
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: records_from_camera - 2 eklendi, 0 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: beyaz_liste
+[2026-01-07 15:27:06] [INFO] Tablo oluşturuldu: beyaz_liste
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: beyaz_liste - 1 eklendi, 0 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: kamera_bilgileri
+[2026-01-07 15:27:06] [INFO] Tablo oluşturuldu: kamera_bilgileri
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: kamera_bilgileri
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: kullanici_atama
+[2026-01-07 15:27:06] [INFO] Tablo oluşturuldu: kullanici_atama
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: kullanici_atama
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: rol_atama
+[2026-01-07 15:27:06] [INFO] Tablo oluşturuldu: rol_atama
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: rol_atama
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: action_logs
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (action_logs): can't adapt type 'dict'
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (action_logs): can't adapt type 'dict'
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (action_logs): can't adapt type 'dict'
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: action_logs - 0 eklendi, 492 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: password_reset_tokens
+[2026-01-07 15:27:06] [ERROR] Tablo oluşturma hatası (password_reset_tokens): column "is_used" is of type boolean but default expression is of type integer
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: calculation_rule
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: calculation_rule
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: action_mapping
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: action_mapping
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: conditional_rule
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: conditional_rule
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: action_log
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: action_log
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: error_log
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: error_log
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: integration
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: integration
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: gfdf
+[2026-01-07 15:27:06] [INFO] Tablo oluşturuldu: gfdf
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: gfdf
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: test
+[2026-01-07 15:27:06] [INFO] Tablo oluşturuldu: test
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: test - 5 eklendi, 0 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: field_metadata_dialogs
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (field_metadata_dialogs): insert or update on table "field_metadata_dialogs" violates foreign key constraint "field_metadata_dialo_fieldmetadata_id_aba413ec_fk_field_met"
+DETAIL:  Key (fieldmetadata_id)=(8) is not present in table "field_metadata".
+
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (field_metadata_dialogs): insert or update on table "field_metadata_dialogs" violates foreign key constraint "field_metadata_dialo_fieldmetadata_id_aba413ec_fk_field_met"
+DETAIL:  Key (fieldmetadata_id)=(9) is not present in table "field_metadata".
+
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (field_metadata_dialogs): insert or update on table "field_metadata_dialogs" violates foreign key constraint "field_metadata_dialo_fieldmetadata_id_aba413ec_fk_field_met"
+DETAIL:  Key (fieldmetadata_id)=(10) is not present in table "field_metadata".
+
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: field_metadata_dialogs - 0 eklendi, 6 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: table_metadata_dialog_fields_tables
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (table_metadata_dialog_fields_tables): insert or update on table "table_metadata_dialog_fields_tables" violates foreign key constraint "table_metadata_dialo_tablemetadata_id_f6236cdf_fk_table_met"
+DETAIL:  Key (tablemetadata_id)=(39) is not present in table "table_metadata".
+
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: table_metadata_dialog_fields_tables - 0 eklendi, 1 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: a
+[2026-01-07 15:27:06] [INFO] Tablo oluşturuldu: a
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: a
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: shared_table_group
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: shared_table_group
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: column_override
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (column_override): column "is_visible_in_table" is of type boolean but expression is of type integer
+LINE 3:                     VALUES (5, 34, 154, 1, 1, false, NULL, N...
+                                                ^
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: column_override - 0 eklendi, 1 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: ortak_atama_i_slemleri
+[2026-01-07 15:27:06] [INFO] Tablo oluşturuldu: ortak_atama_i_slemleri
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: ortak_atama_i_slemleri - 25 eklendi, 0 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: recoreds
+[2026-01-07 15:27:06] [INFO] Tablo oluşturuldu: recoreds
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: recoreds - 64 eklendi, 0 atlandı
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: dialog_record_matches
+[2026-01-07 15:27:06] [INFO] Tablo boş, atlanıyor: dialog_record_matches
+[2026-01-07 15:27:06] [INFO] Tablo taşınıyor: table_matching_configs_source_tables
+[2026-01-07 15:27:06] [WARNING] Satır ekleme hatası (table_matching_configs_source_tables): insert or update on table "table_matching_configs_source_tables" violates foreign key constraint "table_matching_confi_tablematchingconfig__d01f6dc0_fk_table_mat"
+DETAIL:  Key (tablematchingconfig_id)=(4) is not present in table "table_matching_configs".
+
+[2026-01-07 15:27:06] [INFO] Tablo taşındı: table_matching_configs_source_tables - 0 eklendi, 1 atlandı
+[2026-01-07 15:27:06] [INFO] Sequence'lar sıfırlanıyor...
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: django_migrations -> 80
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: django_content_type -> 50
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: auth_permission -> 177
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: auth_group -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: auth_group_permissions -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: auth_user -> 3
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: auth_user_groups -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: auth_user_user_permissions -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: action_logs -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: django_admin_log -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: company_databases -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: error_logs -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: button_metadata -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: permission_metadata -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: table_metadata -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: column_metadata -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: calculation_rule -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: action_mapping -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: conditional_rule -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: action_log -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: error_log -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: dialog_metadata -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: integration -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: app_customization -> 2
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: row_metadata -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: field_metadata -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: field_metadata_dialogs -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: table_metadata_dialog_fields_tables -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: column_override -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: shared_table_group -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: report_join -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: report_parameter -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: report_metadata -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: smtp_settings -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: email_logs -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: email_templates -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: integration_rules -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: integration_logs -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: integration_configs -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: dialog_record_matches -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: table_matching_configs -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: table_matching_configs_source_tables -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: table_matching_rules -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: table_matching_logs -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: user_profiles -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: records -> 53
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: records_from_camera -> 3
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: beyaz_liste -> 2
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: kamera_bilgileri -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: kullanici_atama -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: rol_atama -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: gfdf -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: test -> 6
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: a -> 1
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: ortak_atama_i_slemleri -> 27
+[2026-01-07 15:27:06] [INFO] Sequence güncellendi: recoreds -> 65
+[2026-01-07 15:27:06] [INFO] ============================================================
+[2026-01-07 15:27:06] [INFO] TAŞIMA TAMAMLANDI
+[2026-01-07 15:27:06] [INFO] ============================================================
+[2026-01-07 15:27:06] [INFO] Toplam tablo: 62
+[2026-01-07 15:27:06] [INFO] Taşınan tablo: 55
+[2026-01-07 15:27:06] [INFO] Hata sayısı: 5
+[2026-01-07 15:27:06] [INFO] HATALAR:
+[2026-01-07 15:27:06] [INFO]   - Tablo oluşturma hatası (role_extended): column "can_view_pages" is of type boolean but default expression is of type integer
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:06] [INFO]   - Tablo oluşturma hatası (login_history): column "is_successful" is of type boolean but default expression is of type integer
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:06] [INFO]   - Tablo oluşturma hatası (pages_page): column "allow_create" is of type boolean but default expression is of type integer
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:06] [INFO]   - Tablo oluşturma hatası (pages_pagebutton): column "requires_confirmation" is of type boolean but default expression is of type integer
+HINT:  You will need to rewrite or cast the expression.
+
+[2026-01-07 15:27:06] [INFO]   - Tablo oluşturma hatası (password_reset_tokens): column "is_used" is of type boolean but default expression is of type integer
+HINT:  You will need to rewrite or cast the expression.

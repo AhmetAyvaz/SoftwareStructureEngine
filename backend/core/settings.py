@@ -73,30 +73,34 @@ WSGI_APPLICATION = 'core.wsgi.application'
 
 # Database Configuration
 # Multi-Database Support: Master DB + Dynamic Company DBs
-# Using SQLite for development (change to PostgreSQL in production)
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-        'ATOMIC_REQUESTS': False,
-        'AUTOCOMMIT': True,
-        'OPTIONS': {
-            'timeout': 20,
+# Automatically select database based on environment variables
+import os
+
+if os.environ.get('DB_HOST'):
+    # PostgreSQL Configuration (Docker/Production)
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.environ.get('DB_NAME', 'megayapi_master'),
+            'USER': os.environ.get('DB_USER', 'postgres'),
+            'PASSWORD': os.environ.get('DB_PASSWORD', 'postgres'),
+            'HOST': os.environ.get('DB_HOST', 'localhost'),
+            'PORT': os.environ.get('DB_PORT', '5432'),
         }
     }
-}
-
-# PostgreSQL Configuration (uncomment for production):
-# DATABASES = {
-#     'default': {
-#         'ENGINE': 'django.db.backends.postgresql',
-#         'NAME': config('DB_NAME', default='megayapi_master'),
-#         'USER': config('DB_USER', default='postgres'),
-#         'PASSWORD': config('DB_PASSWORD', default='postgres'),
-#         'HOST': config('DB_HOST', default='localhost'),
-#         'PORT': config('DB_PORT', default='5432'),
-#     }
-# }
+else:
+    # SQLite Configuration (Local Development)
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+            'ATOMIC_REQUESTS': False,
+            'AUTOCOMMIT': True,
+            'OPTIONS': {
+                'timeout': 20,
+            }
+        }
+    }
 
 # Database Router for multi-database management
 DATABASE_ROUTERS = ['apps.database_manager.router.DynamicDatabaseRouter']

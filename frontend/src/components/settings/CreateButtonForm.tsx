@@ -1457,15 +1457,20 @@ export default function CreateButtonForm({ onClose, tableId, buttonId, defaultBu
                           <label className="block text-sm font-medium text-indigo-900 mb-1">
                             Satır Kaynak Kolonu
                           </label>
-                          <input
-                            type="text"
+                          <select
                             value={formData.row_id_source_column}
                             onChange={(e) =>
                               setFormData({ ...formData, row_id_source_column: e.target.value })
                             }
                             className="w-full px-3 py-2 border border-indigo-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                            placeholder="id"
-                          />
+                          >
+                            <option value="id">id (varsayılan)</option>
+                            {columns.map((col: Column) => (
+                              <option key={col.column_name} value={col.column_name}>
+                                {col.display_name} ({col.column_name})
+                              </option>
+                            ))}
+                          </select>
                           <p className="text-xs text-indigo-600 mt-1">
                             ℹ️ Tıklanan satırdan alınacak değerin kolonu (genelde "id")
                           </p>

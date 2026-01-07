@@ -781,12 +781,38 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
             where_conditions = []
             filter_params = []
 
-            # Add user-provided filters
+            # Get all column names and types from the actual database table for validation
+            db_column_info = {}  # column_name -> data_type
+            try:
+                with connections[db_alias].cursor() as check_cursor:
+                    check_cursor.execute(f"""
+                        SELECT column_name, data_type 
+                        FROM information_schema.columns 
+                        WHERE table_name = %s
+                    """, [actual_db_table])
+                    for row in check_cursor.fetchall():
+                        db_column_info[row[0]] = row[1]
+            except Exception as e:
+                print(f"   ⚠️ Could not fetch column info from DB: {e}")
+                # fallback to metadata columns with unknown type
+                for col_name in column_names:
+                    db_column_info[col_name] = 'unknown'
+
+            # Add user-provided filters (only for columns that exist in the table)
             if filters:
                 for col_name, filter_value in filters.items():
-                    if filter_value and filter_value.strip():
-                        # Use LIKE for text search (case-insensitive for SQLite)
-                        where_conditions.append(f"{col_name} LIKE %s")
+                    if filter_value and str(filter_value).strip():
+                        # Skip filter columns that don't exist in the table
+                        if col_name not in db_column_info:
+                            print(f"   ⚠️ Skipping filter for non-existent column: {col_name}")
+                            continue
+                        
+                        col_type = db_column_info[col_name]
+                        # For numeric types, use CAST to TEXT for LIKE operation
+                        if col_type in ('integer', 'bigint', 'smallint', 'numeric', 'decimal', 'real', 'double precision'):
+                            where_conditions.append(f"CAST({col_name} AS TEXT) LIKE %s")
+                        else:
+                            where_conditions.append(f"{col_name} LIKE %s")
                         filter_params.append(f"%{filter_value}%")
 
             # Add status filter conditions from table_config (for shared tables)
@@ -922,6 +948,29 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                 schema_data['is_child'] = True
                 schema_data['parent_table_name'] = parent_table.table_name
                 schema_data['actual_db_table'] = parent_table.table_name
+
+            # Trigger table matching on page refresh (async)
+            try:
+                from .models import TableMatchingConfig
+                from .table_matching_engine import TableMatchingEngine
+                
+                # Find configs that target this table and have trigger_on_page_refresh enabled
+                matching_configs = TableMatchingConfig.objects.filter(
+                    target_table=table_meta,
+                    is_active=True,
+                    trigger_on_page_refresh=True
+                )
+                
+                for config in matching_configs:
+                    try:
+                        engine = TableMatchingEngine(config)
+                        # Match pending records (NULL source_table_id) - limit to 10 for quick response
+                        result = engine.match_pending_records(limit=10)
+                        print(f"🔄 Page refresh triggered matching for config '{config.name}': {result}")
+                    except Exception as me:
+                        print(f"⚠️ Matching error for config '{config.name}': {me}")
+            except Exception as te:
+                print(f"⚠️ Table matching trigger error: {te}")
 
             return Response({
                 'schema': schema_data,
@@ -4216,7 +4265,7 @@ class IntegrationLogViewSet(viewsets.ReadOnlyModelViewSet):
 def webhook_receiver(request, token):
     """
     Main webhook endpoint - receives and processes JSON data
-    URL: POST /api/integrations/webhook/{token}/
+    URL: POST /api/metadata/integrations/webhook/{token}/
     """
     from .models import IntegrationConfig, IntegrationLog
     from .integration_engine import IntegrationEngine

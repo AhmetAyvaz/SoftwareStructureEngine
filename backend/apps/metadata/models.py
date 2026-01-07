@@ -3202,6 +3202,14 @@ class IntegrationConfig(models.Model):
         help_text=_("Unique token for authenticating webhook calls")
     )
 
+    custom_base_url = models.CharField(
+        max_length=500,
+        blank=True,
+        null=True,
+        verbose_name=_("Custom Base URL"),
+        help_text=_("Custom base URL for webhook (e.g., https://your-domain.ngrok-free.dev). Leave empty for localhost.")
+    )
+
     target_table = models.CharField(
         max_length=255,
         verbose_name=_("Target Table"),
@@ -3298,9 +3306,17 @@ class IntegrationConfig(models.Model):
 
     def generate_webhook_url(self, request=None):
         """Generate the full webhook URL"""
+        webhook_path = f'/api/metadata/integrations/webhook/{self.webhook_token}/'
+        
+        # Use custom base URL if set
+        if self.custom_base_url:
+            base_url = self.custom_base_url.rstrip('/')
+            return f'{base_url}{webhook_path}'
+        
+        # Otherwise use request or localhost
         if request:
-            return request.build_absolute_uri(f'/api/integrations/webhook/{self.webhook_token}/')
-        return f'/api/integrations/webhook/{self.webhook_token}/'
+            return request.build_absolute_uri(webhook_path)
+        return f'http://localhost:8000{webhook_path}'
 
 
 class IntegrationRule(models.Model):

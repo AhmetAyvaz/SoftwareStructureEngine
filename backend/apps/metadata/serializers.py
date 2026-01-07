@@ -1024,6 +1024,7 @@ class IntegrationConfigSerializer(serializers.ModelSerializer):
             "name",
             "description",
             "webhook_token",
+            "custom_base_url",
             "webhook_url",
             "target_table",
             "target_model",
@@ -1042,7 +1043,7 @@ class IntegrationConfigSerializer(serializers.ModelSerializer):
             "updated_at",
             "rules"
         ]
-        read_only_fields = ["id", "webhook_token", "total_calls", "successful_calls", "failed_calls", "last_call_at", "created_at", "updated_at"]
+        read_only_fields = ["id", "total_calls", "successful_calls", "failed_calls", "last_call_at", "created_at", "updated_at"]
 
     def get_webhook_url(self, obj):
         """Generate full webhook URL"""
@@ -1050,10 +1051,19 @@ class IntegrationConfigSerializer(serializers.ModelSerializer):
         return obj.generate_webhook_url(request)
 
     def create(self, validated_data):
-        """Auto-generate webhook token on create"""
+        """Auto-generate webhook token on create if not provided"""
         import uuid
-        validated_data['webhook_token'] = str(uuid.uuid4())
+        if not validated_data.get('webhook_token'):
+            validated_data['webhook_token'] = str(uuid.uuid4())
         return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        """Allow updating webhook_token and custom_base_url"""
+        import uuid
+        # If webhook_token is empty, generate a new one
+        if 'webhook_token' in validated_data and not validated_data['webhook_token']:
+            validated_data['webhook_token'] = str(uuid.uuid4())
+        return super().update(instance, validated_data)
 
 
 class IntegrationLogSerializer(serializers.ModelSerializer):

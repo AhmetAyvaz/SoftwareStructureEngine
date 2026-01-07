@@ -33,6 +33,10 @@ interface GenelButtonDialogProps {
   tableName: string;
   initialData?: Record<string, any>; // Data from backend to pre-fill form
   rowId?: number; // Row ID for row button actions
+  // Dialog filtering props
+  dialogFilterEnabled?: boolean;
+  dialogFilterColumn?: string;
+  filterValue?: any;
 }
 
 export default function GenelButtonDialog({
@@ -42,6 +46,9 @@ export default function GenelButtonDialog({
   tableName,
   initialData,
   rowId,
+  dialogFilterEnabled,
+  dialogFilterColumn,
+  filterValue,
 }: GenelButtonDialogProps) {
   const queryClient = useQueryClient();
   const [isLoading, setIsLoading] = useState(false);
@@ -655,9 +662,21 @@ export default function GenelButtonDialog({
                 <div className="space-y-3">
                   <h4 className="text-sm font-semibold text-gray-700 border-b pb-2">
                     📊 Tablo Verileri
+                    {dialogFilterEnabled && dialogFilterColumn && filterValue && (
+                      <span className="ml-2 text-xs text-blue-600 font-normal">
+                        (Filtrelendi: {dialogFilterColumn} = {filterValue})
+                      </span>
+                    )}
                   </h4>
                   <div className="border rounded-lg overflow-hidden">
-                    <DynamicTable tableName={tableMetadata.table_name} />
+                    <DynamicTable 
+                      tableName={tableMetadata.table_name}
+                      initialFilters={
+                        dialogFilterEnabled && dialogFilterColumn && filterValue
+                          ? { [dialogFilterColumn]: String(filterValue) }
+                          : undefined
+                      }
+                    />
                   </div>
                 </div>
               )}

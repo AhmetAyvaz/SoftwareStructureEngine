@@ -15,6 +15,7 @@ interface IntegrationConfig {
   name: string;
   description: string;
   webhook_token: string;
+  custom_base_url: string | null;
   webhook_url: string;
   target_table: string;
   target_model: string;
@@ -1174,26 +1175,85 @@ const IntegrationsPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Webhook URL */}
+                  {/* Custom Base URL */}
+                  <div className="mb-4">
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">
+                      🌐 Base URL (ngrok veya domain)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={selectedIntegration.custom_base_url || ''}
+                        onChange={(e) => {
+                          const newValue = e.target.value;
+                          updateMutation.mutate({
+                            id: selectedIntegration.id,
+                            data: { custom_base_url: newValue || null }
+                          });
+                        }}
+                        placeholder="https://your-domain.ngrok-free.dev"
+                        className="flex-1 p-3 border-2 border-blue-200 rounded-lg font-mono text-sm focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <p className="text-xs text-gray-500 mt-1">Boş bırakırsanız localhost:8000 kullanılır. ngrok veya gerçek domain URL'nizi buraya yazın.</p>
+                  </div>
+
+                  {/* Webhook Token */}
+                  <div className="mb-4">
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">
+                      🔑 Webhook Token
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={selectedIntegration.webhook_token}
+                        onChange={(e) => {
+                          const newValue = e.target.value;
+                          updateMutation.mutate({
+                            id: selectedIntegration.id,
+                            data: { webhook_token: newValue }
+                          });
+                        }}
+                        className="flex-1 p-3 border-2 border-purple-200 rounded-lg font-mono text-sm focus:border-purple-500 focus:outline-none"
+                      />
+                      <button
+                        onClick={() => {
+                          const newToken = crypto.randomUUID();
+                          updateMutation.mutate({
+                            id: selectedIntegration.id,
+                            data: { webhook_token: newToken }
+                          });
+                        }}
+                        className="px-4 bg-gradient-to-r from-orange-500 to-red-500 text-white rounded-lg hover:from-orange-600 hover:to-red-600 flex items-center gap-2"
+                        title="Yeni token oluştur"
+                      >
+                        🔄 Yenile
+                      </button>
+                    </div>
+                    <p className="text-xs text-gray-500 mt-1">Bu token webhook URL'nin bir parçasıdır. Değiştirirseniz eski URL çalışmaz.</p>
+                  </div>
+
+                  {/* Webhook URL (readonly - generated) */}
                   <div className="mb-6">
                     <label className="block text-sm font-semibold text-gray-700 mb-2">
-                      Webhook URL
+                      📋 Tam Webhook URL (Kopyalanacak)
                     </label>
                     <div className="flex gap-2">
                       <input
                         type="text"
                         value={selectedIntegration.webhook_url}
                         readOnly
-                        className="flex-1 p-3 bg-gray-50 border-2 border-gray-200 rounded-lg font-mono text-sm"
+                        className="flex-1 p-3 bg-green-50 border-2 border-green-300 rounded-lg font-mono text-sm text-green-800"
                       />
                       <button
                         onClick={() => handleCopyWebhookUrl(selectedIntegration.webhook_url)}
-                        className="px-4 bg-gradient-to-r from-purple-500 to-pink-500 text-white rounded-lg hover:from-purple-600 hover:to-pink-600 flex items-center gap-2"
+                        className="px-4 bg-gradient-to-r from-green-500 to-teal-500 text-white rounded-lg hover:from-green-600 hover:to-teal-600 flex items-center gap-2"
                       >
                         {copiedToken ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
                         {copiedToken ? 'Kopyalandı!' : 'Kopyala'}
                       </button>
                     </div>
+                    <p className="text-xs text-gray-500 mt-1">Bu URL'yi kamera veya kantar sisteminize verin. Sistem bu adrese JSON veri gönderecek.</p>
                   </div>
 
                   {/* Stats */}

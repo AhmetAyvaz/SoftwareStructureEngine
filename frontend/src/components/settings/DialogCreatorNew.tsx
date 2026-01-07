@@ -87,6 +87,7 @@ export default function DialogCreatorNew({ dialogId, onSuccess, onCancel }: Dial
         title: data.title || '',
         description: data.description || '',
         linked_table: data.linked_table?.toString() || '',
+        display_days_limit: data.display_days_limit,
         selected_fields: data.dialog_fields?.map((f: any) => f.id) || [],
         selected_table_fields: data.table_fields?.map((t: any) => t.id) || [],
         is_row_detail_dialog: data.is_row_detail_dialog || false,

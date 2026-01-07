@@ -44,9 +44,10 @@ import type { TableMetadata, ColumnMetadata, ButtonMetadata, TableState } from '
 interface DynamicTableProps {
   tableName: string;
   onRowClick?: (row: Record<string, any>) => void;
+  initialFilters?: Record<string, string>; // External filters to apply on load
 }
 
-export function DynamicTable({ tableName, onRowClick }: DynamicTableProps) {
+export function DynamicTable({ tableName, onRowClick, initialFilters }: DynamicTableProps) {
   const queryClient = useQueryClient();
 
   // Table state
@@ -65,8 +66,8 @@ export function DynamicTable({ tableName, onRowClick }: DynamicTableProps) {
     return saved ? JSON.parse(saved) : [];
   });
 
-  // Column filter states
-  const [columnFilters, setColumnFilters] = useState<Record<string, string>>({});
+  // Column filter states - initialize with external filters if provided
+  const [columnFilters, setColumnFilters] = useState<Record<string, string>>(initialFilters || {});
   const [hoveredColumn, setHoveredColumn] = useState<string | null>(null);
 
   // View settings dropdown
@@ -150,7 +151,7 @@ export function DynamicTable({ tableName, onRowClick }: DynamicTableProps) {
           console.log('📥 Received row metadata from database:', data);
 
           // Convert metadata to confirmedDroplists format
-          const confirmed: Record<number, Record<string, boolean>> = {};
+          const confirmed: Record<number, Record<string, string>> = {};
 
           Object.keys(data).forEach((rowIdStr) => {
             const rowId = parseInt(rowIdStr);
@@ -289,7 +290,7 @@ export function DynamicTable({ tableName, onRowClick }: DynamicTableProps) {
             console.log(`🔒 Showing as READONLY (column override)`);
             return (
               <div className="px-2 py-1 text-sm text-gray-700 bg-gray-50 rounded border border-gray-200">
-                {currentSelection || <span className="text-gray-400 italic">-</span>}
+                {String(currentSelection) || '-'}
               </div>
             );
           }
@@ -302,13 +303,13 @@ export function DynamicTable({ tableName, onRowClick }: DynamicTableProps) {
                 <span className="text-green-600">✓</span>
                 <span className="font-medium text-gray-900">{confirmedValue}</span>
               </div>
-            );
+            ) as React.ReactNode;
           }
 
           // Otherwise, show as editable dropdown
           return (
             <select
-              value={currentSelection}
+              value={currentSelection as string}
               onChange={(e) => {
                 console.log(`📝 Dropdown changed - Row: ${rowId}, Column: ${col.column_name}, Value: ${e.target.value}`);
                 setDroplistSelections((prev) => {
@@ -391,10 +392,15 @@ export function DynamicTable({ tableName, onRowClick }: DynamicTableProps) {
 
             // Check visibility rules (new visual system)
             if (btn.visibility_rules && btn.visibility_rules.length > 0) {
+              // Convert string values to boolean for visibility check
+              const booleanDroplists: Record<string, boolean> = {};
+              Object.keys(rowConfirmedDroplists).forEach(key => {
+                booleanDroplists[key] = !!rowConfirmedDroplists[key];
+              });
               return evaluateVisibilityRules(
                 btn.visibility_rules,
                 row.original,
-                rowConfirmedDroplists
+                booleanDroplists
               );
             }
 
@@ -560,10 +566,13 @@ export function DynamicTable({ tableName, onRowClick }: DynamicTableProps) {
         <GenelButtonDialog
           isOpen={dialogState.isOpen}
           onClose={() => setDialogState({ isOpen: false, button: null, dialogConfig: null })}
-          button={dialogState.button}
+          button={dialogState.button as any}
           tableName={tableName}
           initialData={dialogState.dialogConfig?.initial_data}
           rowId={dialogState.dialogConfig?.row_id}
+          dialogFilterEnabled={dialogState.dialogConfig?.dialog_filter_enabled}
+          dialogFilterColumn={dialogState.dialogConfig?.dialog_filter_column}
+          filterValue={dialogState.dialogConfig?.filter_value}
         />
       )}
     </div>
@@ -626,7 +635,7 @@ function RowActionButton({
   tableId: number;
   onOpenDialog: (button: ButtonMetadata, dialogConfig: any) => void;
   droplistSelections: Record<number, Record<string, string>>;
-  setConfirmedDroplists: React.Dispatch<React.SetStateAction<Record<number, Record<string, boolean>>>>;
+  setConfirmedDroplists: React.Dispatch<React.SetStateAction<Record<number, Record<string, string>>>>;
   setDroplistSelections: React.Dispatch<React.SetStateAction<Record<number, Record<string, string>>>>;
 }) {
   const queryClient = useQueryClient();
@@ -816,11 +825,20 @@ function RowActionButton({
 
     // Check if this button opens a dialog (both old system and new system)
     if ((button.function_name === 'open_dialog' || button.button_action_types?.includes('open_dialog')) && button.dialog_id) {
+      // Get the source column value for filtering
+      const sourceColumn = button.row_id_source_column || 'id';
+      const sourceValue = rowData[sourceColumn];
+      
       const dialogConfig = {
         dialog_id: button.dialog_id,
         dialog_title: button.dialog_title || 'Dialog',
         initial_data: rowData,
         row_id: rowData.id,
+        // Dialog filtering configuration
+        dialog_filter_enabled: button.dialog_filter_enabled || false,
+        dialog_filter_column: button.dialog_filter_column || '',
+        row_id_source_column: sourceColumn,
+        filter_value: sourceValue, // The actual value to filter by
       };
       onOpenDialog(button, dialogConfig);
       return;
@@ -968,7 +986,7 @@ function GenelActionButton({
       apiClient.dispatchAction({
         table_name: tableName,
         button_name: button.button_name,
-        row_id: null, // Genel buttons don't need row_id
+        row_id: 0, // Genel buttons don't need row_id, but API requires a number
       }),
     onSuccess: (response) => {
       queryClient.invalidateQueries({ queryKey: ['table-data', tableName] });
