@@ -16,6 +16,10 @@ DEBUG = config('DEBUG', default=True, cast=bool)
 
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='*').split(',')
 
+# Allow ngrok domains for webhook testing
+ALLOWED_HOSTS.append('.ngrok-free.dev')
+ALLOWED_HOSTS.append('.ngrok.io')
+
 # Application definition
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -74,7 +78,6 @@ WSGI_APPLICATION = 'core.wsgi.application'
 # Database Configuration
 # Multi-Database Support: Master DB + Dynamic Company DBs
 # Automatically select database based on environment variables
-import os
 
 if os.environ.get('DB_HOST'):
     # PostgreSQL Configuration (Docker/Production)
@@ -152,7 +155,7 @@ REST_FRAMEWORK = {
 
 # CORS Configuration
 CORS_ALLOW_ALL_ORIGINS = DEBUG
-CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='http://localhost:5173,http://localhost:3000').split(',')
+CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='http://localhost:5173,http://localhost:5174,http://localhost:3000').split(',')
 CORS_ALLOW_CREDENTIALS = True
 
 # Custom Settings

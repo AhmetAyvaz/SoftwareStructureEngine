@@ -197,3 +197,306 @@ export interface TableState {
 export interface ViewSettings {
   hiddenColumns: string[];
 }
+
+// Popup Types
+export type PopupVisibilityType = 'all' | 'roles' | 'page_access';
+export type PopupHistoryStatus = 'shown' | 'closed' | 'auto_closed' | 'expired';
+
+export interface PopupMetadata {
+  id: number;
+  popup_name: string;
+  display_title: string;
+  content_template: string;
+  trigger?: string | null;
+  trigger_delay_seconds: number;
+  trigger_button?: number;
+  trigger_button_name?: string;
+  visibility_type: PopupVisibilityType;
+  visibility_type_display: string;
+  allowed_roles: string[];
+  required_page?: number;
+  required_page_name?: string;
+  auto_close_seconds: number;
+  show_close_button: boolean;
+  is_active: boolean;
+  priority: number;
+  variables: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PopupHistory {
+  id: number;
+  popup: number;
+  popup_title: string;
+  popup_name: string;
+  user: number;
+  username: string;
+  rendered_content: string;
+  variable_values: Record<string, any>;
+  status: PopupHistoryStatus;
+  status_display: string;
+  is_read: boolean;
+  shown_at: string;
+  closed_at?: string;
+}
+
+export interface PopupNotificationResponse {
+  notifications: PopupHistory[];
+  unread_count: number;
+}
+
+export interface PopupTriggerResponse {
+  id: number;
+  popup_id: number;
+  popup_title: string;
+  rendered_content: string;
+  auto_close_seconds: number;
+  show_close_button: boolean;
+}
+
+// ==================== TRIGGER SYSTEM TYPES ====================
+
+export type TriggerSource = 'integration_webhook' | 'table_change' | 'periodic' | 'manual';
+export type TriggerLogic = 'if_conditions_met' | 'if_conditions_fail';
+export type ConditionType = 'field_comparison' | 'field_exists_in_table' | 'field_not_exists_in_table' | 'field_regex' | 'custom_expression';
+export type ConditionOperator = 'equals' | 'not_equals' | 'greater_than' | 'less_than' | 'contains' | 'not_contains' | 'starts_with' | 'ends_with' | 'in_list' | 'not_in_list' | 'is_null' | 'is_not_null';
+export type ConditionGroupType = 'AND' | 'OR';
+export type ActionType = 'show_popup' | 'send_email' | 'send_sms' | 'log_message' | 'call_webhook' | 'update_record';
+export type LogLevel = 'DEBUG' | 'INFO' | 'WARNING' | 'ERROR' | 'CRITICAL';
+export type TriggerLogStatus = 'success' | 'partial_success' | 'failed' | 'skipped';
+
+export interface TriggerCondition {
+  id?: number;
+  condition_order: number;
+  condition_type: ConditionType;
+  condition_type_display?: string;
+  payload_field_path: string;
+  operator?: ConditionOperator;
+  operator_display?: string;
+  comparison_value?: string;
+  check_table?: number;
+  check_table_name?: string;
+  check_table_column?: string;
+  regex_pattern?: string;
+  transform_before_check?: string;
+  transform_display?: string;
+}
+
+export interface TriggerConditionGroup {
+  id?: number;
+  group_type: ConditionGroupType;
+  group_type_display?: string;
+  group_order: number;
+  conditions: TriggerCondition[];
+}
+
+export interface TriggerAction {
+  id?: number;
+  action_type: ActionType;
+  action_type_display?: string;
+  action_order: number;
+  // Popup fields
+  popup_template?: string;
+  popup_title?: string;
+  popup_auto_close?: number;
+  // Email fields
+  email_template?: number;
+  email_template_name?: string;
+  email_recipients?: string[];
+  email_subject?: string;
+  email_body_template?: string;
+  // SMS fields
+  sms_template?: string;
+  sms_recipients?: string[];
+  // Log fields
+  log_level?: LogLevel;
+  log_level_display?: string;
+  log_message_template?: string;
+  // Webhook fields
+  webhook_url?: string;
+  webhook_payload_template?: any;
+}
+
+export interface TriggerConfig {
+  id: number;
+  trigger_name: string;
+  display_name: string;
+  description?: string;
+  is_active: boolean;
+  trigger_source: TriggerSource;
+  trigger_source_display: string;
+  integration?: number;
+  integration_name?: string;
+  trigger_logic: TriggerLogic;
+  trigger_logic_display: string;
+  priority: number;
+  max_triggers_per_minute: number;
+  trigger_count: number;
+  last_triggered_at?: string;
+  condition_groups: TriggerConditionGroup[];
+  actions: TriggerAction[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TriggerConfigList {
+  id: number;
+  trigger_name: string;
+  display_name: string;
+  is_active: boolean;
+  trigger_source: TriggerSource;
+  trigger_source_display: string;
+  integration?: number;
+  integration_name?: string;
+  trigger_logic: TriggerLogic;
+  trigger_logic_display: string;
+  trigger_count: number;
+  last_triggered_at?: string;
+  condition_count: number;
+  action_count: number;
+  created_at: string;
+}
+
+export interface TriggerLog {
+  id: number;
+  config?: number;
+  config_name?: string;
+  config_display_name?: string;
+  integration?: number;
+  integration_name?: string;
+  triggered_at: string;
+  payload: any;
+  conditions_result: any;
+  final_result: boolean;
+  actions_taken: any[];
+  status: TriggerLogStatus;
+  status_display: string;
+  error_message?: string;
+  execution_time_ms: number;
+}
+
+export interface TriggerStats {
+  total: number;
+  success: number;
+  failed: number;
+  skipped: number;
+  avg_execution_time: number;
+}
+
+// ============================================================================
+// PERMISSION TYPES
+// ============================================================================
+
+export interface PagePermission {
+  id?: number;
+  role?: number;
+  role_name?: string;
+  page_path: string;
+  page_name: string;
+  can_access: boolean;
+}
+
+export interface TablePermission {
+  id?: number;
+  role?: number;
+  role_name?: string;
+  table_name: string;
+  can_view: boolean;
+  can_create: boolean;
+  can_update: boolean;
+  can_delete: boolean;
+  can_export_pdf: boolean;
+  can_export_excel: boolean;
+  can_change_view_settings: boolean;
+}
+
+export interface ButtonPermission {
+  id?: number;
+  role?: number;
+  role_name?: string;
+  button_id: number;
+  button_name: string;
+  table_name: string;
+  can_see: boolean;
+}
+
+export interface UserVisibilityPermission {
+  id?: number;
+  role?: number;
+  role_name?: string;
+  visible_user: number;
+  visible_user_username?: string;
+  visible_user_full_name?: string;
+  can_view: boolean;
+}
+
+export interface SystemPermissions {
+  can_manage_users: boolean;
+  can_manage_roles: boolean;
+  can_manage_tables: boolean;
+  can_manage_buttons: boolean;
+  can_manage_columns: boolean;
+  can_manage_dialogs: boolean;
+  can_manage_integrations: boolean;
+  can_manage_triggers: boolean;
+  can_manage_reports: boolean;
+  can_manage_matchings: boolean;
+  can_export_data: boolean;
+}
+
+export interface UserPermissions {
+  system: SystemPermissions;
+  pages: Record<string, boolean>;  // { '/integrations': true, '/triggers': false }
+  tables: Record<string, {
+    can_view: boolean;
+    can_create: boolean;
+    can_update: boolean;
+    can_delete: boolean;
+  }>;
+  buttons: Record<number, boolean>;  // { 123: true, 456: false }
+}
+
+export interface RoleExtended {
+  id?: number;
+  description: string;
+  can_manage_users: boolean;
+  can_manage_roles: boolean;
+  can_manage_tables: boolean;
+  can_manage_buttons: boolean;
+  can_manage_columns: boolean;
+  can_manage_dialogs: boolean;
+  can_manage_integrations: boolean;
+  can_manage_triggers: boolean;
+  can_manage_reports: boolean;
+  can_manage_matchings: boolean;
+  can_export_data: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface Role {
+  id: number;
+  name: string;
+  permissions?: any[];
+  permissions_count?: number;
+  extended?: RoleExtended;
+  page_permissions?: PagePermission[];
+  table_permissions?: TablePermission[];
+  button_permissions?: ButtonPermission[];
+  user_visibility_permissions?: UserVisibilityPermission[];
+}
+
+export interface User {
+  id: number;
+  username: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  is_staff: boolean;
+  is_superuser: boolean;
+  is_active: boolean;
+  date_joined: string;
+  groups?: Role[];
+  permissions?: UserPermissions;
+}

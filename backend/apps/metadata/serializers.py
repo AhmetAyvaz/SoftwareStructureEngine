@@ -7,7 +7,8 @@ from .models import (
     ActionMapping, CalculationRule, ConditionalRule, ActionLog, ErrorLog, Integration, AppCustomization,
     FieldMetadata, SharedTableGroup, ColumnOverride, ReportMetadata, ReportJoin, ReportParameter,
     SMTPSettings, EmailTemplate, EmailLog, IntegrationConfig, IntegrationRule, IntegrationLog,
-    DialogRecordMatch, TableMatchingConfig, TableMatchingRule, TableMatchingLog
+    DialogRecordMatch, TableMatchingConfig, TableMatchingRule, TableMatchingLog, IntegrationQueue,
+    PopupMetadata, PopupHistory, TriggerConfig, TriggerConditionGroup, TriggerCondition, TriggerAction, TriggerLog
 )
 
 
@@ -164,12 +165,20 @@ class FieldMetadataSerializer(serializers.ModelSerializer):
 
 class ButtonMetadataSerializer(serializers.ModelSerializer):
     """Serializer for button metadata"""
+    table_name = serializers.SerializerMethodField()
+
+    def get_table_name(self, obj):
+        """Get table name from TableMetadata"""
+        if obj.table:
+            return obj.table.table_name
+        return None
 
     class Meta:
         model = ButtonMetadata
         fields = [
             'id',
             'table',
+            'table_name',
             'data_table',
             'ui_id',
             'integration_id',
@@ -1090,6 +1099,55 @@ class IntegrationLogSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at"]
 
 
+class IntegrationQueueSerializer(serializers.ModelSerializer):
+    """Serializer for integration queue items"""
+    integration_name = serializers.CharField(source='integration.name', read_only=True)
+    integration_target_table = serializers.CharField(source='integration.target_table', read_only=True)
+    rules_summary = serializers.SerializerMethodField()
+
+    class Meta:
+        from .models import IntegrationQueue
+        model = IntegrationQueue
+        fields = [
+            "id",
+            "integration",
+            "integration_name",
+            "integration_target_table",
+            "payload",
+            "transformed_payload",
+            "status",
+            "failure_reason",
+            "matched_records",
+            "best_match_score",
+            "unmatched_rules",
+            "target_table",
+            "retry_count",
+            "max_retries",
+            "next_retry_at",
+            "resolved_at",
+            "resolved_by",
+            "resolution_notes",
+            "rules_summary",
+            "created_at",
+            "updated_at"
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+    def get_rules_summary(self, obj):
+        """Get summary of integration rules"""
+        rules = obj.integration.rules.all()
+        return [
+            {
+                'source_field': rule.source_field,
+                'target_field': rule.target_field,
+                'operator': rule.operator,
+                'is_required': rule.is_required,
+                'weight': rule.weight
+            }
+            for rule in rules
+        ]
+
+
 class DialogRecordMatchSerializer(serializers.ModelSerializer):
     """Serializer for dialog record matches"""
     dialog_name = serializers.CharField(source='dialog.title', read_only=True)
@@ -1336,4 +1394,426 @@ class TableMatchingLogSerializer(serializers.ModelSerializer):
             'source_table_display',
             'target_table_name',
         ]
+
+
+class PopupMetadataSerializer(serializers.ModelSerializer):
+    """Serializer for popup metadata"""
+    visibility_type_display = serializers.CharField(source='get_visibility_type_display', read_only=True)
+    trigger_button_name = serializers.CharField(source='trigger_button.display_text', read_only=True, allow_null=True)
+    required_page_name = serializers.CharField(source='required_page.display_name', read_only=True, allow_null=True)
+    variables = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PopupMetadata
+        fields = [
+            'id',
+            'popup_name',
+            'display_title',
+            'content_template',
+            'trigger',
+            'trigger_delay_seconds',
+            'trigger_button',
+            'trigger_button_name',
+            'visibility_type',
+            'visibility_type_display',
+            'allowed_roles',
+            'required_page',
+            'required_page_name',
+            'auto_close_seconds',
+            'show_close_button',
+            'is_active',
+            'priority',
+            'variables',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at', 'variables']
+
+    def get_variables(self, obj):
+        """Extract variables from content template"""
+        return obj.get_variables_from_template()
+
+
+class PopupMetadataListSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for popup list view"""
+    visibility_type_display = serializers.CharField(source='get_visibility_type_display', read_only=True)
+
+    class Meta:
+        model = PopupMetadata
+        fields = [
+            'id',
+            'popup_name',
+            'display_title',
+            'trigger',
+            'visibility_type',
+            'visibility_type_display',
+            'is_active',
+            'priority',
+            'created_at',
+        ]
+
+
+class PopupHistorySerializer(serializers.ModelSerializer):
+    """Serializer for popup history"""
+    popup_title = serializers.CharField(source='popup.display_title', read_only=True)
+    popup_name = serializers.CharField(source='popup.popup_name', read_only=True)
+    username = serializers.CharField(source='user.username', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+
+    class Meta:
+        model = PopupHistory
+        fields = [
+            'id',
+            'popup',
+            'popup_title',
+            'popup_name',
+            'user',
+            'username',
+            'rendered_content',
+            'variable_values',
+            'status',
+            'status_display',
+            'is_read',
+            'shown_at',
+            'closed_at',
+        ]
+        read_only_fields = ['id', 'shown_at']
+
+
+# ==================== TRIGGER SYSTEM SERIALIZERS ====================
+
+class TriggerConditionSerializer(serializers.ModelSerializer):
+    """Serializer for trigger conditions"""
+    condition_type_display = serializers.CharField(source='get_condition_type_display', read_only=True)
+    operator_display = serializers.CharField(source='get_operator_display', read_only=True, allow_null=True)
+    transform_display = serializers.CharField(source='get_transform_before_check_display', read_only=True, allow_null=True)
+    check_table_name = serializers.CharField(source='check_table.display_name', read_only=True, allow_null=True)
+    comparison_table_name = serializers.CharField(source='comparison_table.display_name', read_only=True, allow_null=True)
+    comparison_table_max_name = serializers.CharField(source='comparison_table_max.display_name', read_only=True, allow_null=True)
+
+    class Meta:
+        model = TriggerCondition
+        fields = [
+            'id',
+            'condition_order',
+            'condition_type',
+            'condition_type_display',
+            'payload_field_path',
+            'operator',
+            'operator_display',
+            'comparison_value',
+            'check_table',
+            'check_table_name',
+            'check_table_column',
+            'regex_pattern',
+            'transform_before_check',
+            'transform_display',
+            # Gelişmiş karşılaştırma alanları
+            'comparison_type',
+            'comparison_table',
+            'comparison_table_name',
+            'comparison_column',
+            'comparison_payload_field',
+            # Between için max alanları
+            'comparison_type_max',
+            'comparison_value_max',
+            'comparison_table_max',
+            'comparison_table_max_name',
+            'comparison_column_max',
+            'comparison_payload_field_max',
+        ]
+
+
+class TriggerConditionGroupSerializer(serializers.ModelSerializer):
+    """Serializer for condition groups"""
+    conditions = TriggerConditionSerializer(many=True, read_only=True)
+    group_type_display = serializers.CharField(source='get_group_type_display', read_only=True)
+
+    class Meta:
+        model = TriggerConditionGroup
+        fields = [
+            'id',
+            'group_type',
+            'group_type_display',
+            'group_order',
+            'conditions',
+        ]
+
+
+class TriggerActionSerializer(serializers.ModelSerializer):
+    """Serializer for trigger actions"""
+    action_type_display = serializers.CharField(source='get_action_type_display', read_only=True)
+    log_level_display = serializers.CharField(source='get_log_level_display', read_only=True, allow_null=True)
+    email_template_name = serializers.CharField(source='email_template.template_name', read_only=True, allow_null=True)
+
+    class Meta:
+        model = TriggerAction
+        fields = [
+            'id',
+            'action_type',
+            'action_type_display',
+            'action_order',
+            # Popup fields
+            'popup_template',
+            'popup_title',
+            'popup_auto_close',
+            # Email fields
+            'email_template',
+            'email_template_name',
+            'email_recipients',
+            'email_subject',
+            'email_body_template',
+            # SMS fields
+            'sms_template',
+            'sms_recipients',
+            # Log fields
+            'log_level',
+            'log_level_display',
+            'log_message_template',
+            # Webhook fields
+            'webhook_url',
+            'webhook_payload_template',
+        ]
+
+
+class TriggerConfigSerializer(serializers.ModelSerializer):
+    """Full serializer for trigger config"""
+    trigger_source_display = serializers.CharField(source='get_trigger_source_display', read_only=True)
+    trigger_logic_display = serializers.CharField(source='get_trigger_logic_display', read_only=True)
+    integration_name = serializers.CharField(source='integration.name', read_only=True, allow_null=True)
+    condition_groups = TriggerConditionGroupSerializer(many=True, read_only=True)
+    actions = TriggerActionSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = TriggerConfig
+        fields = [
+            'id',
+            'trigger_name',
+            'display_name',
+            'description',
+            'is_active',
+            'trigger_source',
+            'trigger_source_display',
+            'integration',
+            'integration_name',
+            'trigger_logic',
+            'trigger_logic_display',
+            'priority',
+            'max_triggers_per_minute',
+            'trigger_count',
+            'last_triggered_at',
+            'condition_groups',
+            'actions',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'trigger_count', 'last_triggered_at', 'created_at', 'updated_at']
+
+
+class TriggerConfigListSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for list view"""
+    trigger_source_display = serializers.CharField(source='get_trigger_source_display', read_only=True)
+    trigger_logic_display = serializers.CharField(source='get_trigger_logic_display', read_only=True)
+    integration_name = serializers.CharField(source='integration.name', read_only=True, allow_null=True)
+    condition_count = serializers.SerializerMethodField()
+    action_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TriggerConfig
+        fields = [
+            'id',
+            'trigger_name',
+            'display_name',
+            'is_active',
+            'trigger_source',
+            'trigger_source_display',
+            'integration',
+            'integration_name',
+            'trigger_logic',
+            'trigger_logic_display',
+            'trigger_count',
+            'last_triggered_at',
+            'condition_count',
+            'action_count',
+            'created_at',
+        ]
+
+    def get_condition_count(self, obj):
+        """Total number of conditions"""
+        return sum(group.conditions.count() for group in obj.condition_groups.all())
+
+    def get_action_count(self, obj):
+        """Total number of actions"""
+        return obj.actions.count()
+
+
+class TriggerLogSerializer(serializers.ModelSerializer):
+    """Serializer for trigger execution logs"""
+    config_name = serializers.CharField(source='config.trigger_name', read_only=True, allow_null=True)
+    config_display_name = serializers.CharField(source='config.display_name', read_only=True, allow_null=True)
+    integration_name = serializers.CharField(source='integration.name', read_only=True, allow_null=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+
+    class Meta:
+        model = TriggerLog
+        fields = [
+            'id',
+            'config',
+            'config_name',
+            'config_display_name',
+            'integration',
+            'integration_name',
+            'triggered_at',
+            'payload',
+            'conditions_result',
+            'final_result',
+            'actions_taken',
+            'status',
+            'status_display',
+            'error_message',
+            'execution_time_ms',
+        ]
+        read_only_fields = ['id', 'triggered_at']
+
+
+# Create/Update Serializers (for nested writes)
+
+class TriggerConditionCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating conditions"""
+
+    class Meta:
+        model = TriggerCondition
+        fields = [
+            'condition_order',
+            'condition_type',
+            'payload_field_path',
+            'operator',
+            'comparison_value',
+            'check_table',
+            'check_table_column',
+            'regex_pattern',
+            'transform_before_check',
+        ]
+
+
+class TriggerConditionGroupCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating condition groups"""
+    conditions = TriggerConditionCreateSerializer(many=True)
+
+    class Meta:
+        model = TriggerConditionGroup
+        fields = [
+            'group_type',
+            'group_order',
+            'conditions',
+        ]
+
+    def create(self, validated_data):
+        conditions_data = validated_data.pop('conditions', [])
+        group = TriggerConditionGroup.objects.create(**validated_data)
+
+        for condition_data in conditions_data:
+            TriggerCondition.objects.create(group=group, **condition_data)
+
+        return group
+
+
+class TriggerActionCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating actions"""
+
+    class Meta:
+        model = TriggerAction
+        fields = [
+            'action_type',
+            'action_order',
+            'popup_template',
+            'popup_title',
+            'popup_auto_close',
+            'email_template',
+            'email_recipients',
+            'email_subject',
+            'email_body_template',
+            'sms_template',
+            'sms_recipients',
+            'log_level',
+            'log_message_template',
+            'webhook_url',
+            'webhook_payload_template',
+        ]
+
+
+class TriggerConfigCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating full trigger config with nested data"""
+    condition_groups = TriggerConditionGroupCreateSerializer(many=True)
+    actions = TriggerActionCreateSerializer(many=True)
+
+    class Meta:
+        model = TriggerConfig
+        fields = [
+            'trigger_name',
+            'display_name',
+            'description',
+            'is_active',
+            'trigger_source',
+            'integration',
+            'trigger_logic',
+            'priority',
+            'max_triggers_per_minute',
+            'condition_groups',
+            'actions',
+        ]
+
+    def create(self, validated_data):
+        condition_groups_data = validated_data.pop('condition_groups', [])
+        actions_data = validated_data.pop('actions', [])
+
+        # Create trigger config
+        trigger = TriggerConfig.objects.create(**validated_data)
+
+        # Create condition groups and conditions
+        for group_data in condition_groups_data:
+            conditions_data = group_data.pop('conditions', [])
+            group = TriggerConditionGroup.objects.create(config=trigger, **group_data)
+
+            for condition_data in conditions_data:
+                TriggerCondition.objects.create(group=group, **condition_data)
+
+        # Create actions
+        for action_data in actions_data:
+            TriggerAction.objects.create(config=trigger, **action_data)
+
+        return trigger
+
+    def update(self, instance, validated_data):
+        condition_groups_data = validated_data.pop('condition_groups', None)
+        actions_data = validated_data.pop('actions', None)
+
+        # Update basic fields
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+
+        # Update condition groups if provided
+        if condition_groups_data is not None:
+            # Delete existing groups and conditions
+            instance.condition_groups.all().delete()
+
+            # Create new ones
+            for group_data in condition_groups_data:
+                conditions_data = group_data.pop('conditions', [])
+                group = TriggerConditionGroup.objects.create(config=instance, **group_data)
+
+                for condition_data in conditions_data:
+                    TriggerCondition.objects.create(group=group, **condition_data)
+
+        # Update actions if provided
+        if actions_data is not None:
+            # Delete existing actions
+            instance.actions.all().delete()
+
+            # Create new ones
+            for action_data in actions_data:
+                TriggerAction.objects.create(config=instance, **action_data)
+
+        return instance
 

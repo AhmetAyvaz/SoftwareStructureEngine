@@ -488,6 +488,14 @@ class IntegrationEngine:
         if self.config.on_no_match == 'log_error':
             result['status'] = 'no_match'
             result['error_message'] = 'No matching records found'
+            # Add to queue for manual review
+            self._add_to_queue(
+                payload=result.get('original_payload', transformed_payload),
+                transformed_payload=transformed_payload,
+                status='no_match',
+                failure_reason='Eşleşen kayıt bulunamadı. Kurallarınızı kontrol edin veya manuel işlem yapın.',
+                unmatched_rules=self._get_all_rules_summary()
+            )
         elif self.config.on_no_match == 'create_new':
             # Create new record
             new_record_id = self._create_new_record(transformed_payload)
@@ -503,15 +511,66 @@ class IntegrationEngine:
 
         return result
 
+    def _add_to_queue(self, payload: Dict, transformed_payload: Dict, status: str,
+                      failure_reason: str, matched_records: list = None,
+                      best_match_score: float = None, unmatched_rules: list = None):
+        """Add a failed/pending record to the integration queue"""
+        try:
+            from .models import IntegrationQueue
+
+            IntegrationQueue.objects.create(
+                integration=self.config,
+                payload=payload,
+                transformed_payload=transformed_payload,
+                status=status,
+                failure_reason=failure_reason,
+                matched_records=matched_records or [],
+                best_match_score=best_match_score,
+                unmatched_rules=unmatched_rules or [],
+                target_table=self.config.target_table,
+                max_retries=3
+            )
+            logger.info(f"Added to queue: {self.config.name} - {status}")
+        except Exception as e:
+            logger.error(f"Failed to add to queue: {e}")
+
+    def _get_all_rules_summary(self) -> list:
+        """Get summary of all rules for this integration"""
+        rules = self.config.rules.all()
+        return [
+            {
+                'source_field': rule.source_field,
+                'target_field': rule.target_field,
+                'operator': rule.operator,
+                'is_required': rule.is_required,
+                'weight': rule.weight
+            }
+            for rule in rules
+        ]
+
     def _handle_single_match(self, match: Tuple[Any, float], transformed_payload: Dict, result: Dict) -> Dict:
         """Handle case when single record matched"""
         record, score = match
 
-        # Update the record
-        updated = self._update_record(record, transformed_payload)
-
         # Get record ID (works for both model instances and dicts)
         record_id = record.id if hasattr(record, 'id') else record.get('id')
+
+        # Check if we should create new record instead of updating
+        if self.config.on_multiple_matches == 'create_new':
+            # User wants to always create new records, even on single match
+            new_record_id = self._create_new_record(transformed_payload)
+            if new_record_id:
+                result['status'] = 'success'
+                result['matched_records'] = [{'id': record_id, 'score': score}]
+                result['created_record_id'] = new_record_id
+                result['updated_records'] = []
+            else:
+                result['status'] = 'error'
+                result['error_message'] = 'Failed to create new record'
+            return result
+
+        # Default behavior: Update the record
+        updated = self._update_record(record, transformed_payload)
 
         result['status'] = 'success'
         result['matched_records'] = [{'id': record_id, 'score': score}]
@@ -548,10 +607,31 @@ class IntegrationEngine:
             result['updated_records'] = updated_ids
             result['match_score'] = matches[0][1]  # Best score
 
+        elif self.config.on_multiple_matches == 'create_new':
+            # Ignore matches and create a new record
+            new_record_id = self._create_new_record(transformed_payload)
+            if new_record_id:
+                result['status'] = 'success'
+                result['matched_records'] = [{'id': get_id(m[0]), 'score': m[1]} for m in matches]
+                result['created_record_id'] = new_record_id
+                result['updated_records'] = []
+            else:
+                result['status'] = 'error'
+                result['error_message'] = 'Failed to create new record'
+
         else:  # log_error
             result['status'] = 'multiple_matches'
             result['matched_records'] = [{'id': get_id(m[0]), 'score': m[1]} for m in matches]
             result['error_message'] = f'Found {len(matches)} matching records'
+            # Add to queue for manual review
+            self._add_to_queue(
+                payload=result.get('original_payload', transformed_payload),
+                transformed_payload=transformed_payload,
+                status='multiple_matches',
+                failure_reason=f'{len(matches)} kayıt eşleşti. Manuel olarak hangisinin güncelleneceğini seçin.',
+                matched_records=[{'id': get_id(m[0]), 'score': m[1]} for m in matches],
+                best_match_score=matches[0][1] if matches else None
+            )
 
         return result
 

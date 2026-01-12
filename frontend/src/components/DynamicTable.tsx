@@ -39,6 +39,7 @@ import { cn } from '@/utils/cn';
 import { getIconByName } from '@/utils/iconUtils';
 import IconPicker from './IconPicker';
 import GenelButtonDialog from './GenelButtonDialog';
+import { useAuth } from '@/contexts/AuthContext';
 import type { TableMetadata, ColumnMetadata, ButtonMetadata, TableState } from '@/types';
 
 interface DynamicTableProps {
@@ -49,6 +50,7 @@ interface DynamicTableProps {
 
 export function DynamicTable({ tableName, onRowClick, initialFilters }: DynamicTableProps) {
   const queryClient = useQueryClient();
+  const { user, canSeeButton } = useAuth();
 
   // Table state
   const [tableState, setTableState] = useState<TableState>({
@@ -387,6 +389,11 @@ export function DynamicTable({ tableName, onRowClick, initialFilters }: DynamicT
         const rowButtons = schema.buttons
           .filter((btn) => btn.button_type === 'row')
           .filter((btn) => {
+            // First check button permissions
+            if (!user?.is_superuser && !canSeeButton(btn.id)) {
+              return false;
+            }
+
             // Get confirmed droplists for this row
             const rowConfirmedDroplists = confirmedDroplists[row.original.id] || {};
 
@@ -448,8 +455,15 @@ export function DynamicTable({ tableName, onRowClick, initialFilters }: DynamicT
     if (!schema) return [];
     return schema.buttons
       .filter((btn) => btn.button_type === 'genel')
+      .filter((btn) => {
+        // Check button permissions
+        if (!user?.is_superuser && !canSeeButton(btn.id)) {
+          return false;
+        }
+        return true;
+      })
       .sort((a, b) => a.order - b.order);
-  }, [schema]);
+  }, [schema, user, canSeeButton]);
 
   async function handleExport(format: 'pdf' | 'excel') {
     try {

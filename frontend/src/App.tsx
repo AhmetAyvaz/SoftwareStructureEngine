@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, LineElement, PointElement, ArcElement, Title, Tooltip, Legend } from 'chart.js';
 import { Bar, Line, Pie, Doughnut } from 'react-chartjs-2';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { PopupProvider } from './contexts/PopupContext';
 import Layout from './components/Layout';
 import DynamicTable from './components/DynamicTable';
 import GenelButtonDialog from './components/GenelButtonDialog';
@@ -19,6 +20,7 @@ import ReportManagement from './pages/ReportManagement';
 import ConfigurationsPage from './pages/ConfigurationsPage';
 import IntegrationsPage from './pages/IntegrationsPage';
 import TableMatchingsPage from './pages/TableMatchingsPage';
+import TriggersPage from './pages/TriggersPage';
 import CreateButtonForm from './components/settings/CreateButtonForm';
 import { getIconByName } from './utils/iconUtils';
 
@@ -45,6 +47,45 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace />;
 }
 
+// Permission-based route protection
+function PermissionProtectedRoute({
+  children,
+  path
+}: {
+  children: React.ReactNode;
+  path: string;
+}) {
+  const { user, canAccessPage, loading } = useAuth();
+
+  if (loading) {
+    return <div className="flex items-center justify-center h-screen">Loading...</div>;
+  }
+
+  // Superuser can access everything
+  if (user?.is_superuser) {
+    return <>{children}</>;
+  }
+
+  // Check page permission
+  if (!canAccessPage(path)) {
+    return (
+      <div className="flex flex-col items-center justify-center h-64 space-y-4">
+        <div className="text-6xl">🔒</div>
+        <h2 className="text-2xl font-bold text-gray-800">Erişim Reddedildi</h2>
+        <p className="text-gray-600">Bu sayfayı görüntüleme yetkiniz bulunmuyor.</p>
+        <a
+          href="/"
+          className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+        >
+          Ana Sayfaya Dön
+        </a>
+      </div>
+    );
+  }
+
+  return <>{children}</>;
+}
+
 function AppRoutes() {
   return (
     <>
@@ -56,20 +97,98 @@ function AppRoutes() {
             <ProtectedRoute>
               <Layout>
                 <Routes>
-                  <Route path="/" element={<Dashboard />} />
+                  <Route
+                    path="/"
+                    element={
+                      <PermissionProtectedRoute path="/">
+                        <Dashboard />
+                      </PermissionProtectedRoute>
+                    }
+                  />
                   <Route
                     path="/table/:tableName"
                     element={<TablePage />}
                   />
-                  <Route path="/tables" element={<TablesListPage />} />
-                  <Route path="/pages" element={<TablesListPage />} />
-                  <Route path="/settings" element={<SettingsPage />} />
-                  <Route path="/admin" element={<SettingsPage />} />
-                  <Route path="/user-management" element={<UserManagementPage />} />
-                  <Route path="/configurations" element={<ConfigurationsPage />} />
-                  <Route path="/integrations" element={<IntegrationsPage />} />
-                  <Route path="/matchings" element={<TableMatchingsPage />} />
-                  <Route path="/reports" element={<ReportManagement />} />
+                  <Route
+                    path="/tables"
+                    element={
+                      <PermissionProtectedRoute path="/tables">
+                        <TablesListPage />
+                      </PermissionProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/pages"
+                    element={
+                      <PermissionProtectedRoute path="/pages">
+                        <TablesListPage />
+                      </PermissionProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/settings"
+                    element={
+                      <PermissionProtectedRoute path="/settings">
+                        <SettingsPage />
+                      </PermissionProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin"
+                    element={
+                      <PermissionProtectedRoute path="/admin">
+                        <SettingsPage />
+                      </PermissionProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/user-management"
+                    element={
+                      <PermissionProtectedRoute path="/user-management">
+                        <UserManagementPage />
+                      </PermissionProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/configurations"
+                    element={
+                      <PermissionProtectedRoute path="/configurations">
+                        <ConfigurationsPage />
+                      </PermissionProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/integrations"
+                    element={
+                      <PermissionProtectedRoute path="/integrations">
+                        <IntegrationsPage />
+                      </PermissionProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/matchings"
+                    element={
+                      <PermissionProtectedRoute path="/matchings">
+                        <TableMatchingsPage />
+                      </PermissionProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/triggers"
+                    element={
+                      <PermissionProtectedRoute path="/triggers">
+                        <TriggersPage />
+                      </PermissionProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/reports"
+                    element={
+                      <PermissionProtectedRoute path="/reports">
+                        <ReportManagement />
+                      </PermissionProtectedRoute>
+                    }
+                  />
                 </Routes>
               </Layout>
             </ProtectedRoute>
@@ -83,7 +202,9 @@ function AppRoutes() {
 function App() {
   return (
     <AuthProvider>
-      <AppRoutes />
+      <PopupProvider>
+        <AppRoutes />
+      </PopupProvider>
     </AuthProvider>
   );
 }

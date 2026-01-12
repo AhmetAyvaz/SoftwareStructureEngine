@@ -2,7 +2,11 @@
 Admin interface for Metadata Engine
 """
 from django.contrib import admin
-from .models import TableMetadata, ColumnMetadata, ButtonMetadata, PermissionMetadata, Integration, AppCustomization
+from .models import (
+    TableMetadata, ColumnMetadata, ButtonMetadata, PermissionMetadata, 
+    Integration, AppCustomization, PopupMetadata, PopupHistory,
+    TriggerCondition, TriggerConditionGroup, TriggerAction, TriggerConfig, TriggerLog
+)
 
 
 class ColumnMetadataInline(admin.TabularInline):
@@ -164,4 +168,125 @@ class AppCustomizationAdmin(admin.ModelAdmin):
     
     def has_delete_permission(self, request, obj=None):
         # Prevent deletion of the singleton
+        return False
+
+
+class PopupHistoryInline(admin.TabularInline):
+    model = PopupHistory
+    extra = 0
+    readonly_fields = ['user', 'rendered_content', 'status', 'is_read', 'shown_at', 'closed_at']
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(PopupMetadata)
+class PopupMetadataAdmin(admin.ModelAdmin):
+    list_display = [
+        'display_title', 'popup_name', 'trigger', 'visibility_type',
+        'is_active', 'priority', 'created_at'
+    ]
+    list_filter = ['visibility_type', 'is_active', 'created_at']
+    search_fields = ['popup_name', 'display_title', 'content_template']
+    ordering = ['-priority', '-created_at']
+    inlines = [PopupHistoryInline]
+
+    fieldsets = (
+        ('Temel Bilgiler', {
+            'fields': ('popup_name', 'display_title', 'is_active', 'priority')
+        }),
+        ('İçerik', {
+            'fields': ('content_template',),
+            'description': 'Değişken kullanımı: {plaka} nolu araç {depo} deposunda'
+        }),
+        ('Tetikleyici Ayarları', {
+            'fields': ('trigger', 'trigger_delay_seconds', 'trigger_button')
+        }),
+        ('Görünürlük Ayarları', {
+            'fields': ('visibility_type', 'allowed_roles', 'required_page')
+        }),
+        ('Görünüm Ayarları', {
+            'fields': ('auto_close_seconds', 'show_close_button')
+        }),
+    )
+
+
+@admin.register(PopupHistory)
+class PopupHistoryAdmin(admin.ModelAdmin):
+    list_display = ['popup', 'user', 'status', 'is_read', 'shown_at', 'closed_at']
+    list_filter = ['status', 'is_read', 'shown_at', 'popup']
+    search_fields = ['user__username', 'popup__display_title', 'rendered_content']
+    readonly_fields = ['popup', 'user', 'rendered_content', 'variable_values', 'status', 'shown_at', 'closed_at']
+    ordering = ['-shown_at']
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+# ==================== TRIGGER SYSTEM ADMIN ====================
+
+class TriggerConditionInline(admin.TabularInline):
+    model = TriggerCondition
+    extra = 0
+    fields = ['condition_order', 'condition_type', 'payload_field_path', 'operator', 'check_table', 'check_table_column']
+
+
+class TriggerConditionGroupInline(admin.TabularInline):
+    model = TriggerConditionGroup
+    extra = 0
+    fields = ['group_order', 'group_type']
+
+
+class TriggerActionInline(admin.TabularInline):
+    model = TriggerAction
+    extra = 0
+    fields = ['action_order', 'action_type', 'popup_title', 'log_level']
+
+
+@admin.register(TriggerConfig)
+class TriggerConfigAdmin(admin.ModelAdmin):
+    list_display = [
+        'display_name', 'trigger_name', 'integration', 'trigger_logic',
+        'is_active', 'trigger_count', 'last_triggered_at', 'created_at'
+    ]
+    list_filter = ['trigger_source', 'trigger_logic', 'is_active', 'integration', 'created_at']
+    search_fields = ['trigger_name', 'display_name', 'description']
+    readonly_fields = ['trigger_count', 'last_triggered_at', 'created_at', 'updated_at']
+    ordering = ['-priority', '-created_at']
+    inlines = [TriggerConditionGroupInline, TriggerActionInline]
+
+    fieldsets = (
+        ('Temel Bilgiler', {
+            'fields': ('trigger_name', 'display_name', 'description', 'is_active')
+        }),
+        ('Kaynak ve Mantık', {
+            'fields': ('trigger_source', 'integration', 'trigger_logic')
+        }),
+        ('Performans', {
+            'fields': ('priority', 'max_triggers_per_minute')
+        }),
+        ('İstatistikler', {
+            'fields': ('trigger_count', 'last_triggered_at', 'created_at', 'updated_at'),
+            'classes': ('collapse',)
+        }),
+    )
+
+
+@admin.register(TriggerLog)
+class TriggerLogAdmin(admin.ModelAdmin):
+    list_display = ['config', 'integration', 'status', 'final_result', 'triggered_at', 'execution_time_ms']
+    list_filter = ['status', 'final_result', 'triggered_at', 'config']
+    search_fields = ['config__trigger_name', 'config__display_name']
+    readonly_fields = ['config', 'integration', 'triggered_at', 'payload', 'conditions_result',
+                      'final_result', 'actions_taken', 'status', 'error_message', 'execution_time_ms']
+    ordering = ['-triggered_at']
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
         return False

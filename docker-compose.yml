@@ -59,6 +59,17 @@ services:
     depends_on:
       - backend
 
+  # Adminer - Database Management UI
+  adminer:
+    image: adminer
+    container_name: megayapi_adminer
+    ports:
+      - "8080:8080"
+    depends_on:
+      - db
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+
 volumes:
   postgres_data:
   static_volume:

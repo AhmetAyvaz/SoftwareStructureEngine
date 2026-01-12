@@ -52,6 +52,6 @@ class PasswordResetTokenAdmin(admin.ModelAdmin):
 
 @admin.register(RoleExtended)
 class RoleExtendedAdmin(admin.ModelAdmin):
-    list_display = ['group', 'can_view_pages', 'can_create_pages', 'can_manage_users']
-    list_filter = ['can_view_pages', 'can_create_pages', 'can_manage_users']
+    list_display = ['group', 'can_manage_users', 'can_manage_roles', 'can_manage_tables']
+    list_filter = ['can_manage_users', 'can_manage_roles', 'can_manage_tables']
     search_fields = ['group__name']

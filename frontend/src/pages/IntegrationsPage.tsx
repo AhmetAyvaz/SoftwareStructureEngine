@@ -4,9 +4,9 @@ import axios from 'axios';
 import {
   Webhook, Plus, Trash2, Edit2, Play, Copy, Check, X,
   Settings, Code, FileJson, Activity, AlertCircle, CheckCircle,
-  Clock, Database, GitBranch, Filter, ChevronDown, ChevronUp, Link2
+  Clock, Database, GitBranch, Filter, ChevronDown, ChevronUp,
+  RefreshCw
 } from 'lucide-react';
-import MatchingManagement from '../components/matching/MatchingManagement';
 
 const API_BASE_URL = 'http://localhost:8000/api';
 
@@ -81,7 +81,6 @@ const OPERATORS = [
 
 const IntegrationsPage: React.FC = () => {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<'integrations' | 'matching'>('integrations');
   const [selectedIntegration, setSelectedIntegration] = useState<IntegrationConfig | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
@@ -438,39 +437,8 @@ const IntegrationsPage: React.FC = () => {
           </p>
         </div>
 
-        {/* Tab Navigation */}
-        <div className="bg-white rounded-xl shadow-lg mb-6">
-          <div className="flex border-b">
-            <button
-              onClick={() => setActiveTab('integrations')}
-              className={`flex-1 px-6 py-4 font-semibold text-lg transition-all flex items-center justify-center gap-2 ${
-                activeTab === 'integrations'
-                  ? 'text-purple-600 border-b-4 border-purple-600 bg-purple-50'
-                  : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
-              }`}
-            >
-              <Webhook className="w-5 h-5" />
-              Webhook Entegrasyonları
-            </button>
-            <button
-              onClick={() => setActiveTab('matching')}
-              className={`flex-1 px-6 py-4 font-semibold text-lg transition-all flex items-center justify-center gap-2 ${
-                activeTab === 'matching'
-                  ? 'text-purple-600 border-b-4 border-purple-600 bg-purple-50'
-                  : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
-              }`}
-            >
-              <Link2 className="w-5 h-5" />
-              Eşleştirme Yönetimi
-            </button>
-          </div>
-        </div>
-
-        {/* Tab Content */}
-        {activeTab === 'matching' ? (
-          <MatchingManagement />
-        ) : (
-          <div className="grid grid-cols-12 gap-6">
+        {/* Main Content */}
+        <div className="grid grid-cols-12 gap-6">
           {/* Integration List - Left Sidebar */}
           <div className="col-span-3">
             <div className="bg-white rounded-xl shadow-lg p-6 sticky top-6">
@@ -724,9 +692,10 @@ const IntegrationsPage: React.FC = () => {
                             <option value="update_best">En İyisini Güncelle</option>
                             <option value="update_all">Hepsini Güncelle</option>
                             <option value="log_error">Hata Logla</option>
+                            <option value="create_new">Yeni Kayıt Oluştur</option>
                           </select>
                           <p className="mt-1 text-xs text-gray-500 italic">
-                            💡 Birden fazla kayıt eşleştiğinde ne yapılacağını belirler. "En İyisini Güncelle" önerilir.
+                            💡 Birden fazla kayıt eşleştiğinde ne yapılacağını belirler. "Yeni Kayıt Oluştur" seçeneği, eşleşme olsa bile yeni kayıt ekler.
                           </p>
                         </div>
 
@@ -1420,7 +1389,6 @@ const IntegrationsPage: React.FC = () => {
             )}
           </div>
         </div>
-        )}
       </div>
     </div>
   );

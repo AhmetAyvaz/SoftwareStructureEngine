@@ -9,6 +9,10 @@ import type {
   RowDataResponse,
   ActionDispatchRequest,
   ActionDispatchResponse,
+  TriggerConfig,
+  TriggerConfigList,
+  TriggerLog,
+  TriggerStats,
 } from '@/types';
 
 class ApiClient {
@@ -25,7 +29,7 @@ class ApiClient {
     // Request interceptor for auth token
     this.client.interceptors.request.use(
       (config) => {
-        const token = localStorage.getItem('auth_token');
+        const token = localStorage.getItem('access_token'); // Changed from 'auth_token' to 'access_token'
         if (token) {
           config.headers.Authorization = `Bearer ${token}`;
         }
@@ -40,7 +44,8 @@ class ApiClient {
       (error: AxiosError<any>) => {
         if (error.response?.status === 401) {
           // Unauthorized - redirect to login
-          localStorage.removeItem('auth_token');
+          localStorage.removeItem('access_token');
+          localStorage.removeItem('refresh_token');
           window.location.href = '/login';
         }
 
@@ -386,6 +391,274 @@ class ApiClient {
     const response = await this.client.delete(`/metadata/shared-tables/${id}/`, {
       params: { delete_db_table: deleteDbTable }
     });
+    return response.data;
+  }
+
+  // ==================== Popup API ====================
+
+  /**
+   * Get all popups
+   */
+  async getPopups(params?: { is_active?: boolean }) {
+    const response = await this.client.get('/metadata/popups/', { params });
+    return response.data;
+  }
+
+  /**
+   * Get a single popup by ID
+   */
+  async getPopup(id: number) {
+    const response = await this.client.get(`/metadata/popups/${id}/`);
+    return response.data;
+  }
+
+  /**
+   * Create a new popup
+   */
+  async createPopup(data: {
+    popup_name: string;
+    display_title: string;
+    content_template: string;
+    trigger?: string | null;
+    trigger_delay_seconds?: number;
+    trigger_button?: number;
+    visibility_type?: string;
+    allowed_roles?: string[];
+    required_page?: number;
+    auto_close_seconds?: number;
+    show_close_button?: boolean;
+    is_active?: boolean;
+    priority?: number;
+  }) {
+    const response = await this.client.post('/metadata/popups/', data);
+    return response.data;
+  }
+
+  /**
+   * Update a popup
+   */
+  async updatePopup(id: number, data: Partial<{
+    popup_name: string;
+    display_title: string;
+    content_template: string;
+    trigger: string | null;
+    trigger_delay_seconds: number;
+    trigger_button: number;
+    visibility_type: string;
+    allowed_roles: string[];
+    required_page: number;
+    auto_close_seconds: number;
+    show_close_button: boolean;
+    is_active: boolean;
+    priority: number;
+  }>) {
+    const response = await this.client.patch(`/metadata/popups/${id}/`, data);
+    return response.data;
+  }
+
+  /**
+   * Delete a popup
+   */
+  async deletePopup(id: number) {
+    const response = await this.client.delete(`/metadata/popups/${id}/`);
+    return response.data;
+  }
+
+  /**
+   * Get popups for current user (filtered by permissions)
+   */
+  async getPopupsForUser() {
+    const response = await this.client.get('/metadata/popups/for_user/');
+    return response.data;
+  }
+
+  /**
+   * Trigger a popup and create history record
+   */
+  async triggerPopup(id: number, variables?: Record<string, any>) {
+    const response = await this.client.post(`/metadata/popups/${id}/trigger/`, { variables });
+    return response.data;
+  }
+
+  /**
+   * Get user's notification history (for bell icon)
+   */
+  async getMyNotifications() {
+    const response = await this.client.get('/metadata/popup-history/my_notifications/');
+    return response.data;
+  }
+
+  /**
+   * Mark a notification as read
+   */
+  async markNotificationRead(id: number) {
+    const response = await this.client.post(`/metadata/popup-history/${id}/mark_read/`);
+    return response.data;
+  }
+
+  /**
+   * Mark all notifications as read
+   */
+  async markAllNotificationsRead() {
+    const response = await this.client.post('/metadata/popup-history/mark_all_read/');
+    return response.data;
+  }
+
+  /**
+   * Close a popup (mark as closed in history)
+   */
+  async closePopup(historyId: number) {
+    const response = await this.client.post(`/metadata/popup-history/${historyId}/close/`);
+    return response.data;
+  }
+
+  // ==================== Trigger System API ====================
+
+  /**
+   * Get all trigger configurations
+   */
+  async getTriggers(params?: {
+    is_active?: boolean;
+    integration?: number;
+    trigger_source?: string;
+  }): Promise<TriggerConfigList[]> {
+    const response = await this.client.get('/metadata/triggers/', { params });
+    return response.data;
+  }
+
+  /**
+   * Get a single trigger configuration with full details
+   */
+  async getTrigger(id: number): Promise<TriggerConfig> {
+    const response = await this.client.get(`/metadata/triggers/${id}/`);
+    return response.data;
+  }
+
+  /**
+   * Create a new trigger with conditions and actions
+   */
+  async createTrigger(data: {
+    trigger_name: string;
+    display_name: string;
+    description?: string;
+    is_active?: boolean;
+    trigger_source: string;
+    integration?: number;
+    trigger_logic: string;
+    priority?: number;
+    max_triggers_per_minute?: number;
+    condition_groups: Array<{
+      group_type: string;
+      group_order: number;
+      conditions: Array<{
+        condition_order: number;
+        condition_type: string;
+        payload_field_path: string;
+        operator?: string;
+        comparison_value?: string;
+        check_table?: number;
+        check_table_column?: string;
+        regex_pattern?: string;
+        transform_before_check?: string;
+      }>;
+    }>;
+    actions: Array<{
+      action_type: string;
+      action_order: number;
+      popup_template?: string;
+      popup_title?: string;
+      popup_auto_close?: number;
+      email_template?: number;
+      email_recipients?: string[];
+      email_subject?: string;
+      email_body_template?: string;
+      sms_template?: string;
+      sms_recipients?: string[];
+      log_level?: string;
+      log_message_template?: string;
+      webhook_url?: string;
+      webhook_payload_template?: any;
+    }>;
+  }): Promise<TriggerConfig> {
+    const response = await this.client.post('/metadata/triggers/', data);
+    return response.data;
+  }
+
+  /**
+   * Update a trigger configuration
+   */
+  async updateTrigger(id: number, data: Partial<{
+    trigger_name: string;
+    display_name: string;
+    description: string;
+    is_active: boolean;
+    trigger_source: string;
+    integration: number;
+    trigger_logic: string;
+    priority: number;
+    max_triggers_per_minute: number;
+    condition_groups: any[];
+    actions: any[];
+  }>): Promise<TriggerConfig> {
+    const response = await this.client.patch(`/metadata/triggers/${id}/`, data);
+    return response.data;
+  }
+
+  /**
+   * Delete a trigger configuration
+   */
+  async deleteTrigger(id: number) {
+    const response = await this.client.delete(`/metadata/triggers/${id}/`);
+    return response.data;
+  }
+
+  /**
+   * Test a trigger with sample payload
+   */
+  async testTrigger(id: number, payload: Record<string, any>): Promise<{
+    condition_results: any;
+    final_result: boolean;
+    should_trigger: boolean;
+    actions_preview: any[];
+  }> {
+    const response = await this.client.post(`/metadata/triggers/${id}/test/`, { payload });
+    return response.data;
+  }
+
+  /**
+   * Get trigger execution logs
+   */
+  async getTriggerLogs(params?: {
+    config?: number;
+    integration?: number;
+    status?: string;
+    page?: number;
+    page_size?: number;
+  }): Promise<{
+    count: number;
+    results: TriggerLog[];
+  }> {
+    const response = await this.client.get('/metadata/trigger-logs/', { params });
+    return response.data;
+  }
+
+  /**
+   * Get a single trigger log by ID
+   */
+  async getTriggerLog(id: number): Promise<TriggerLog> {
+    const response = await this.client.get(`/metadata/trigger-logs/${id}/`);
+    return response.data;
+  }
+
+  /**
+   * Get trigger execution statistics
+   */
+  async getTriggerStats(params?: {
+    config?: number;
+    integration?: number;
+    days?: number;
+  }): Promise<TriggerStats> {
+    const response = await this.client.get('/metadata/trigger-logs/stats/', { params });
     return response.data;
   }
 }

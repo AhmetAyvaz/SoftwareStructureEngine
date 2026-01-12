@@ -3,7 +3,7 @@
  * UI for creating tables, columns, buttons, and dialogs
  */
 import { useState } from 'react';
-import { Plus, Table, Columns, MousePointerClick, MessageSquare, Palette, FormInput } from 'lucide-react';
+import { Plus, Table, Columns, MousePointerClick, MessageSquare, Palette, FormInput, Bell } from 'lucide-react';
 import CreateColumnForm from '@/components/settings/CreateColumnForm';
 import CreateButtonForm from '@/components/settings/CreateButtonForm';
 import TableList from '@/components/settings/TableList';
@@ -14,7 +14,8 @@ import TableFieldList from '@/components/settings/TableFieldList';
 import DialogList from '@/components/settings/DialogList';
 import DatabaseSchemaBuilder from '@/components/settings/DatabaseSchemaBuilder';
 import CustomizationForm from '@/components/settings/CustomizationForm';
-type TabType = 'tables' | 'columns' | 'fields' | 'buttons' | 'dialogs' | 'customization';
+import PopupManager from '@/components/settings/PopupManager';
+type TabType = 'tables' | 'columns' | 'fields' | 'buttons' | 'dialogs' | 'popups' | 'customization';
 type TableFilterType = 'all' | 'parent' | 'child' | 'independent';
 
 export default function SettingsPage() {
@@ -30,6 +31,7 @@ export default function SettingsPage() {
     { id: 'fields', label: 'Alanlar', icon: FormInput },
     { id: 'buttons', label: 'Butonlar', icon: MousePointerClick },
     { id: 'dialogs', label: 'Dialog Ekranları', icon: MessageSquare },
+    { id: 'popups', label: 'Pop-up\'lar', icon: Bell },
     { id: 'customization', label: 'Özelleştirme', icon: Palette },
   ];
 
@@ -43,7 +45,7 @@ export default function SettingsPage() {
             Tablolar, sütunlar ve butonları yönetin
           </p>
         </div>
-        {activeTab !== 'customization' && (
+        {activeTab !== 'customization' && activeTab !== 'popups' && (
           <button
             onClick={() => setShowCreateForm(true)}
             className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
@@ -56,6 +58,15 @@ export default function SettingsPage() {
             {activeTab === 'buttons' && buttonSubTab === 'page' && 'Yeni Sayfa Butonu'}
             {activeTab === 'buttons' && buttonSubTab === 'dialog' && 'Yeni Dialog Butonu'}
             {activeTab === 'dialogs' && 'Yeni Dialog'}
+          </button>
+        )}
+        {activeTab === 'popups' && (
+          <button
+            onClick={() => setShowCreateForm(true)}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+          >
+            <Plus className="w-5 h-5" />
+            Yeni Pop-up
           </button>
         )}
       </div>
@@ -91,7 +102,12 @@ export default function SettingsPage() {
         </div>
 
         <div className="p-6">
-          {activeTab === 'dialogs' ? (
+          {activeTab === 'popups' ? (
+            <PopupManager
+              showCreateForm={showCreateForm}
+              onCloseCreateForm={() => setShowCreateForm(false)}
+            />
+          ) : activeTab === 'dialogs' ? (
             <DialogList
               showCreateDialog={showCreateForm}
               onCloseCreateDialog={() => setShowCreateForm(false)}

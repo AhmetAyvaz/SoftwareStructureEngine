@@ -9,8 +9,11 @@ from .views import (
     ActionLogViewSet, ErrorLogViewSet, IntegrationViewSet, AppCustomizationViewSet,
     SharedTableGroupViewSet, ColumnOverrideViewSet, ReportMetadataViewSet, ReportJoinViewSet,
     ReportParameterViewSet, SMTPSettingsViewSet, EmailTemplateViewSet, EmailLogViewSet,
-    IntegrationConfigViewSet, IntegrationRuleViewSet, IntegrationLogViewSet, DialogRecordMatchViewSet,
+    IntegrationConfigViewSet, IntegrationRuleViewSet, IntegrationLogViewSet, IntegrationQueueViewSet,
+    DialogRecordMatchViewSet,
     TableMatchingConfigViewSet, TableMatchingRuleViewSet, TableMatchingLogViewSet,
+    PopupMetadataViewSet, PopupHistoryViewSet,
+    TriggerConfigViewSet, TriggerLogViewSet,
     webhook_receiver, analyze_table_compatibility, create_shared_table, row_metadata_view, upload_pdf, browse_folders
 )
 
@@ -45,6 +48,7 @@ router.register(r'email-logs', EmailLogViewSet, basename='email-log')
 router.register(r'integration-configs', IntegrationConfigViewSet, basename='integration-config')
 router.register(r'integration-rules', IntegrationRuleViewSet, basename='integration-rule')
 router.register(r'integration-logs', IntegrationLogViewSet, basename='integration-log')
+router.register(r'integration-queue', IntegrationQueueViewSet, basename='integration-queue')
 
 # Dialog Record Matching
 router.register(r'dialog-record-matches', DialogRecordMatchViewSet, basename='dialog-record-match')
@@ -53,6 +57,14 @@ router.register(r'dialog-record-matches', DialogRecordMatchViewSet, basename='di
 router.register(r'table-matchings', TableMatchingConfigViewSet, basename='table-matching')
 router.register(r'table-matching-rules', TableMatchingRuleViewSet, basename='table-matching-rule')
 router.register(r'table-matching-logs', TableMatchingLogViewSet, basename='table-matching-log')
+
+# Popup System
+router.register(r'popups', PopupMetadataViewSet, basename='popup')
+router.register(r'popup-history', PopupHistoryViewSet, basename='popup-history')
+
+# Trigger System
+router.register(r'triggers', TriggerConfigViewSet, basename='trigger')
+router.register(r'trigger-logs', TriggerLogViewSet, basename='trigger-log')
 
 # Reactive System Endpoints
 router.register(r'action-mappings', ActionMappingViewSet, basename='action-mapping')

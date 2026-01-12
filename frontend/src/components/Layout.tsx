@@ -2,16 +2,19 @@
  * Layout Component
  * Modern application layout with collapsible sidebar and premium design
  */
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Menu, X, Home, Database, Settings, FileText, LogOut, ChevronDown,
-  ChevronRight, Zap, Sparkles, Users, BarChart3, Wrench, Webhook, Link2
+  ChevronRight, Zap, Sparkles, Users, BarChart3, Wrench, Webhook, Link2,
+  Bell, Check, CheckCheck, Activity
 } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/utils/cn';
 import apiClient from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
+import { usePopupTriggers } from '@/contexts/PopupContext';
+import type { PopupHistory, PopupNotificationResponse } from '@/types';
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -20,6 +23,13 @@ interface LayoutProps {
 export function Layout({ children }: LayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  // Trigger page load popups
+  const { triggerPageLoadPopups } = usePopupTriggers();
+
+  useEffect(() => {
+    triggerPageLoadPopups();
+  }, [triggerPageLoadPopups]);
 
   // Fetch customization settings
   const { data: customization } = useQuery({
@@ -90,7 +100,44 @@ export function Layout({ children }: LayoutProps) {
 }
 
 function TopBar({ appName, appSubtitle }: { appName: string; appSubtitle: string }) {
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
+  const queryClient = useQueryClient();
+  const [showNotifications, setShowNotifications] = useState(false);
+  const notificationRef = useRef<HTMLDivElement>(null);
+
+  // Fetch notifications
+  const { data: notificationData } = useQuery<PopupNotificationResponse>({
+    queryKey: ['my-notifications'],
+    queryFn: () => apiClient.getMyNotifications(),
+    refetchInterval: 30000, // Refetch every 30 seconds
+  });
+
+  // Mark as read mutation
+  const markReadMutation = useMutation({
+    mutationFn: (id: number) => apiClient.markNotificationRead(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['my-notifications'] });
+    },
+  });
+
+  // Mark all as read mutation
+  const markAllReadMutation = useMutation({
+    mutationFn: () => apiClient.markAllNotificationsRead(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['my-notifications'] });
+    },
+  });
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (notificationRef.current && !notificationRef.current.contains(event.target as Node)) {
+        setShowNotifications(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const handleLogout = () => {
     if (confirm('Çıkış yapmak istediğinizden emin misiniz?')) {
@@ -142,12 +189,123 @@ function TopBar({ appName, appSubtitle }: { appName: string; appSubtitle: string
 
         {/* User Section */}
         <div className="flex items-center gap-4">
+          {/* Notification Bell */}
+          <div className="relative" ref={notificationRef}>
+            <button
+              onClick={() => {
+                const wasOpen = showNotifications;
+                setShowNotifications(!showNotifications);
+
+                // If opening and has unread notifications, mark all as read
+                if (!wasOpen && (notificationData?.unread_count ?? 0) > 0) {
+                  markAllReadMutation.mutate();
+                }
+              }}
+              className="relative p-2 hover:bg-gray-100 rounded-lg transition-colors"
+              title="Bildirimler"
+            >
+              <Bell className="w-5 h-5 text-gray-600" />
+              {(notificationData?.unread_count ?? 0) > 0 && (
+                <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-xs font-bold rounded-full flex items-center justify-center animate-pulse">
+                  {(notificationData?.unread_count ?? 0) > 9 ? '9+' : notificationData?.unread_count}
+                </span>
+              )}
+            </button>
+
+            {/* Notification Dropdown */}
+            <AnimatePresence>
+              {showNotifications && (
+                <motion.div
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  className="absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-xl border border-gray-200 overflow-hidden z-50"
+                >
+                  {/* Header */}
+                  <div className="px-4 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
+                    <h3 className="font-semibold text-gray-800">Bildirimler</h3>
+                    {(notificationData?.unread_count ?? 0) > 0 && (
+                      <button
+                        onClick={() => markAllReadMutation.mutate()}
+                        className="text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                      >
+                        <CheckCheck className="w-3 h-3" />
+                        Tümünü okundu işaretle
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Notification List */}
+                  <div className="max-h-96 overflow-y-auto">
+                    {notificationData?.notifications && notificationData.notifications.length > 0 ? (
+                      notificationData.notifications.map((notification: PopupHistory) => (
+                        <div
+                          key={notification.id}
+                          className={cn(
+                            'px-4 py-3 border-b border-gray-100 hover:bg-gray-50 cursor-pointer',
+                            !notification.is_read && 'bg-blue-50'
+                          )}
+                          onClick={() => {
+                            if (!notification.is_read) {
+                              markReadMutation.mutate(notification.id);
+                            }
+                          }}
+                        >
+                          <div className="flex items-start gap-3">
+                            <div className={cn(
+                              'w-2 h-2 rounded-full mt-2 flex-shrink-0',
+                              notification.is_read ? 'bg-gray-300' : 'bg-blue-500'
+                            )} />
+                            <div className="flex-1 min-w-0">
+                              <div className="font-medium text-sm text-gray-900 truncate">
+                                {notification.popup_title}
+                              </div>
+                              <div className="text-sm text-gray-600 line-clamp-2">
+                                {notification.rendered_content}
+                              </div>
+                              <div className="text-xs text-gray-400 mt-1">
+                                {new Date(notification.shown_at).toLocaleString('tr-TR')}
+                              </div>
+                            </div>
+                            {!notification.is_read && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  markReadMutation.mutate(notification.id);
+                                }}
+                                className="p-1 hover:bg-gray-200 rounded"
+                                title="Okundu işaretle"
+                              >
+                                <Check className="w-4 h-4 text-gray-500" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="px-4 py-8 text-center text-gray-500">
+                        <Bell className="w-8 h-8 mx-auto mb-2 text-gray-300" />
+                        <p>Henüz bildirim yok</p>
+                      </div>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
           <div className="hidden sm:block">
-            <div className="text-sm font-medium text-gray-700">Admin User</div>
-            <div className="text-xs text-gray-500">Super Admin</div>
+            <div className="text-sm font-medium text-gray-700">
+              {user?.first_name && user?.last_name
+                ? `${user.first_name} ${user.last_name}`
+                : user?.username || 'User'}
+            </div>
+            <div className="text-xs text-gray-500">
+              {user?.is_superuser ? 'Süper Admin' : user?.role_name || 'Kullanıcı'}
+            </div>
           </div>
           <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-semibold shadow-lg">
-            A
+            {user?.first_name?.[0]?.toUpperCase() || user?.username?.[0]?.toUpperCase() || 'U'}
           </div>
           <button
             onClick={handleLogout}
@@ -176,6 +334,7 @@ function Sidebar({
   footerText: string;
 }) {
   const [tablesExpanded, setTablesExpanded] = useState(true);
+  const { user, canAccessPage, canViewTable } = useAuth();
 
   const { data: allTables } = useQuery({
     queryKey: ['tables'],
@@ -183,8 +342,13 @@ function Sidebar({
     staleTime: 30000,
   });
 
-  // Filter tables: exclude parent tables with visibility='hidden'
+  // Filter tables: exclude parent tables with visibility='hidden' AND check permissions
   const tables = allTables?.filter((table: any) => {
+    // First check table permissions
+    if (!user?.is_superuser && !canViewTable(table.table_name)) {
+      return false;
+    }
+
     // If it's a parent table, check visibility
     if (table.is_parent) {
       return table.parent_visibility === 'sidebar' || table.parent_visibility === 'both';
@@ -193,7 +357,7 @@ function Sidebar({
     return true;
   });
 
-  const menuItems = [
+  const allMenuItems = [
     { icon: Home, label: 'Dashboard', path: '/', color: 'from-blue-500 to-cyan-500' },
     { icon: Database, label: 'Tüm Sayfalar', path: '/pages', color: 'from-purple-500 to-pink-500' },
     { icon: Settings, label: 'Yönetim Paneli', path: '/admin', color: 'from-orange-500 to-red-500' },
@@ -201,8 +365,14 @@ function Sidebar({
     { icon: Wrench, label: 'Yapılandırmalar', path: '/configurations', color: 'from-yellow-500 to-orange-500' },
     { icon: Webhook, label: 'Entegrasyonlar', path: '/integrations', color: 'from-purple-500 to-pink-500' },
     { icon: Link2, label: 'Eşleşmeler', path: '/matchings', color: 'from-cyan-500 to-blue-500' },
+    { icon: Activity, label: 'Tetiklemeler', path: '/triggers', color: 'from-purple-600 to-pink-600' },
     { icon: BarChart3, label: 'Rapor Yönetimi', path: '/reports', color: 'from-indigo-500 to-purple-500' },
   ];
+
+  // Filter menu items based on permissions
+  const menuItems = user?.is_superuser
+    ? allMenuItems
+    : allMenuItems.filter(item => canAccessPage(item.path));
 
   return (
     <AnimatePresence>

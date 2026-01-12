@@ -3274,6 +3274,7 @@ class IntegrationConfig(models.Model):
             ('update_best', _('Update Best Match')),
             ('update_all', _('Update All')),
             ('log_error', _('Log Error')),
+            ('create_new', _('Create New Record')),
         ],
         default='update_best',
         verbose_name=_("On Multiple Matches"),
@@ -3532,6 +3533,145 @@ class IntegrationLog(models.Model):
             models.Index(fields=['-created_at']),
             models.Index(fields=['integration', '-created_at']),
             models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        return f"{self.integration.name} - {self.status} ({self.created_at})"
+
+
+class IntegrationQueue(models.Model):
+    """
+    Integration Queue - Tracks pending/failed integration records
+    Records that couldn't be matched or failed during processing are stored here
+    for manual review or retry
+    """
+    STATUS_CHOICES = [
+        ('pending', _('Pending - Awaiting Processing')),
+        ('no_match', _('No Match - No matching record found')),
+        ('multiple_matches', _('Multiple Matches - Manual review needed')),
+        ('failed', _('Failed - Processing error')),
+        ('retrying', _('Retrying - Attempting again')),
+        ('resolved', _('Resolved - Manually processed')),
+        ('expired', _('Expired - Too old to process')),
+    ]
+
+    integration = models.ForeignKey(
+        IntegrationConfig,
+        on_delete=models.CASCADE,
+        related_name='queue_items',
+        verbose_name=_("Integration")
+    )
+
+    # Original payload data
+    payload = models.JSONField(
+        verbose_name=_("Payload"),
+        help_text=_("Original incoming JSON data")
+    )
+
+    # Transformed payload (after field mapping)
+    transformed_payload = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Transformed Payload"),
+        help_text=_("Payload after field mapping transformations")
+    )
+
+    # Status and reason
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default='pending',
+        verbose_name=_("Status")
+    )
+
+    failure_reason = models.TextField(
+        blank=True,
+        verbose_name=_("Failure Reason"),
+        help_text=_("Detailed explanation of why this record is in queue")
+    )
+
+    # Matching details
+    matched_records = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("Matched Records"),
+        help_text=_("Records that partially matched (if any)")
+    )
+
+    best_match_score = models.FloatField(
+        null=True,
+        blank=True,
+        verbose_name=_("Best Match Score"),
+        help_text=_("Highest match score achieved (0-100)")
+    )
+
+    unmatched_rules = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("Unmatched Rules"),
+        help_text=_("List of rules that failed to match")
+    )
+
+    # Target information
+    target_table = models.CharField(
+        max_length=255,
+        verbose_name=_("Target Table"),
+        help_text=_("Table where data should be written")
+    )
+
+    # Retry tracking
+    retry_count = models.IntegerField(
+        default=0,
+        verbose_name=_("Retry Count"),
+        help_text=_("Number of times this record has been retried")
+    )
+
+    max_retries = models.IntegerField(
+        default=3,
+        verbose_name=_("Max Retries"),
+        help_text=_("Maximum retry attempts before marking as failed")
+    )
+
+    next_retry_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_("Next Retry At"),
+        help_text=_("When to attempt next retry")
+    )
+
+    # Resolution
+    resolved_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_("Resolved At")
+    )
+
+    resolved_by = models.CharField(
+        max_length=255,
+        blank=True,
+        verbose_name=_("Resolved By"),
+        help_text=_("User who resolved this queue item")
+    )
+
+    resolution_notes = models.TextField(
+        blank=True,
+        verbose_name=_("Resolution Notes"),
+        help_text=_("Notes about how this was resolved")
+    )
+
+    # Timestamps
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'integration_queue'
+        verbose_name = _("Integration Queue Item")
+        verbose_name_plural = _("Integration Queue")
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['status', '-created_at']),
+            models.Index(fields=['integration', 'status']),
+            models.Index(fields=['next_retry_at']),
         ]
 
     def __str__(self):
@@ -3963,3 +4103,845 @@ class TableMatchingLog(models.Model):
 
     def __str__(self):
         return f"{self.config.name} - {self.status} (Target: {self.target_record_id}, Source: {self.source_record_id})"
+
+
+class PopupMetadata(models.Model):
+    """
+    Popup notification configuration for the application.
+    Supports dynamic content with variables, role-based visibility, and notification history.
+    """
+
+    VISIBILITY_CHOICES = [
+        ('all', 'Herkese Göster'),
+        ('roles', 'Belirli Roller'),
+        ('page_access', 'Sayfa Erişimine Göre'),
+    ]
+
+    # Basic Information
+    popup_name = models.CharField(
+        max_length=100,
+        unique=True,
+        verbose_name=_("Popup Adı"),
+        help_text=_("Unique identifier for this popup")
+    )
+
+    display_title = models.CharField(
+        max_length=200,
+        verbose_name=_("Başlık"),
+        help_text=_("Title shown in the popup header")
+    )
+
+    # Content - supports variables like {plaka}, {depo}
+    content_template = models.TextField(
+        verbose_name=_("İçerik Şablonu"),
+        help_text=_("Popup content with variables: {plaka} nolu araç {depo} deposunda")
+    )
+
+    # Trigger Configuration - New unified trigger field
+    trigger = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        verbose_name=_("Tetikleyici"),
+        help_text=_("Popup tetikleyici seçimi")
+    )
+
+    trigger_delay_seconds = models.IntegerField(
+        default=0,
+        verbose_name=_("Gecikme (saniye)"),
+        help_text=_("Delay before showing popup (for time_delay trigger)")
+    )
+
+    # Button trigger - which button triggers this popup
+    trigger_button = models.ForeignKey(
+        'ButtonMetadata',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='triggered_popups',
+        verbose_name=_("Tetikleyici Buton"),
+        help_text=_("Button that triggers this popup (for button_click trigger)")
+    )
+
+    # Visibility Configuration
+    visibility_type = models.CharField(
+        max_length=20,
+        choices=VISIBILITY_CHOICES,
+        default='all',
+        verbose_name=_("Görünürlük Tipi")
+    )
+
+    # For role-based visibility
+    allowed_roles = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("İzinli Roller"),
+        help_text=_("List of role names: ['admin', 'superadmin']")
+    )
+
+    # For page-access based visibility
+    required_page = models.ForeignKey(
+        'TableMetadata',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='access_required_popups',
+        verbose_name=_("Gerekli Sayfa Erişimi"),
+        help_text=_("User must have access to this page to see the popup")
+    )
+
+    # Auto-close Configuration
+    auto_close_seconds = models.IntegerField(
+        default=0,
+        verbose_name=_("Otomatik Kapanma (saniye)"),
+        help_text=_("0 = no auto-close, otherwise closes after X seconds")
+    )
+
+    # Display Configuration
+    show_close_button = models.BooleanField(
+        default=True,
+        verbose_name=_("Kapatma Butonu Göster")
+    )
+
+    # Status
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_("Aktif")
+    )
+
+    # Priority for ordering
+    priority = models.IntegerField(
+        default=0,
+        verbose_name=_("Öncelik"),
+        help_text=_("Higher priority popups show first")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'popup_metadata'
+        verbose_name = _("Popup")
+        verbose_name_plural = _("Popups")
+        ordering = ['-priority', '-created_at']
+
+    def __str__(self):
+        return f"{self.display_title} ({self.popup_name})"
+
+    def get_variables_from_template(self):
+        """Extract variable names from content_template"""
+        import re
+        return re.findall(r'\{(\w+)\}', self.content_template)
+
+
+class PopupHistory(models.Model):
+    """
+    Tracks which popups have been shown to which users.
+    Used for the notification bell history.
+    """
+
+    STATUS_CHOICES = [
+        ('shown', 'Gösterildi'),
+        ('closed', 'Kapatıldı'),
+        ('auto_closed', 'Otomatik Kapandı'),
+        ('expired', 'Süresi Doldu'),
+    ]
+
+    popup = models.ForeignKey(
+        PopupMetadata,
+        on_delete=models.CASCADE,
+        related_name='history',
+        verbose_name=_("Popup")
+    )
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='popup_history',
+        verbose_name=_("Kullanıcı"),
+        null=True,
+        blank=True
+    )
+
+    # Rendered content with actual values
+    rendered_content = models.TextField(
+        verbose_name=_("Gösterilen İçerik"),
+        help_text=_("Content with variables replaced by actual values")
+    )
+
+    # Variable values used
+    variable_values = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name=_("Değişken Değerleri"),
+        help_text=_("{'plaka': '34 ABC 123', 'depo': 'Merkez'}")
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default='shown',
+        verbose_name=_("Durum")
+    )
+
+    is_read = models.BooleanField(
+        default=False,
+        verbose_name=_("Okundu")
+    )
+
+    shown_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'popup_history'
+        verbose_name = _("Popup Geçmişi")
+        verbose_name_plural = _("Popup Geçmişleri")
+        ordering = ['-shown_at']
+        indexes = [
+            models.Index(fields=['user', '-shown_at']),
+            models.Index(fields=['user', 'is_read']),
+        ]
+
+    def __str__(self):
+        return f"{self.popup.display_title} - {self.user.username} ({self.status})"
+
+
+# ==================== TRIGGER SYSTEM MODELS ====================
+
+class TriggerConfig(models.Model):
+    """
+    Tetikleme konfigürasyonu
+    Integration webhook'larından gelen verileri kontrol edip aksiyon alır
+    """
+
+    TRIGGER_SOURCE_CHOICES = [
+        ('integration_webhook', 'Integration Webhook'),
+        ('table_change', 'Tablo Değişikliği'),
+        ('periodic', 'Periyodik Kontrol'),
+        ('manual', 'Manuel Tetikleme'),
+        ('page_load', 'Sayfa Yüklenme'),
+    ]
+
+    TRIGGER_LOGIC_CHOICES = [
+        ('if_conditions_met', 'Koşullar Sağlanırsa Tetikle'),
+        ('if_conditions_fail', 'Koşullar Sağlanmazsa Tetikle'),
+    ]
+
+    # Temel Bilgiler
+    trigger_name = models.CharField(
+        max_length=100,
+        unique=True,
+        db_index=True,
+        verbose_name=_("Tetikleme Adı"),
+        help_text=_("Benzersiz tanımlayıcı")
+    )
+
+    display_name = models.CharField(
+        max_length=200,
+        verbose_name=_("Görünen Ad"),
+        help_text=_("Kullanıcıya gösterilecek isim")
+    )
+
+    description = models.TextField(
+        blank=True,
+        verbose_name=_("Açıklama")
+    )
+
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_("Aktif")
+    )
+
+    # Kaynak Konfigürasyonu
+    trigger_source = models.CharField(
+        max_length=30,
+        choices=TRIGGER_SOURCE_CHOICES,
+        default='integration_webhook',
+        verbose_name=_("Tetikleme Kaynağı")
+    )
+
+    # Integration seçimi
+    integration = models.ForeignKey(
+        'IntegrationConfig',
+        on_delete=models.CASCADE,
+        related_name='triggers',
+        null=True,
+        blank=True,
+        verbose_name=_("Entegrasyon"),
+        help_text=_("Hangi entegrasyonu dinleyecek")
+    )
+
+    # Tetikleme Mantığı
+    trigger_logic = models.CharField(
+        max_length=30,
+        choices=TRIGGER_LOGIC_CHOICES,
+        default='if_conditions_fail',
+        verbose_name=_("Tetikleme Mantığı"),
+        help_text=_("Koşullar sağlandığında mı yoksa sağlanmadığında mı tetiklensin")
+    )
+
+    # Performans ve Rate Limiting
+    priority = models.IntegerField(
+        default=0,
+        verbose_name=_("Öncelik"),
+        help_text=_("Yüksek öncelikli tetiklemeler önce çalışır")
+    )
+
+    max_triggers_per_minute = models.IntegerField(
+        default=60,
+        verbose_name=_("Dakikada Max Tetikleme"),
+        help_text=_("Rate limiting için maksimum tetikleme sayısı")
+    )
+
+    # İstatistikler
+    trigger_count = models.IntegerField(
+        default=0,
+        verbose_name=_("Toplam Tetikleme Sayısı")
+    )
+
+    last_triggered_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_("Son Tetikleme")
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'trigger_config'
+        verbose_name = _("Tetikleme")
+        verbose_name_plural = _("Tetiklemeler")
+        ordering = ['-priority', '-created_at']
+        indexes = [
+            models.Index(fields=['integration', 'is_active', '-priority']),
+            models.Index(fields=['-created_at']),
+        ]
+
+    def __str__(self):
+        return f"{self.display_name} ({self.trigger_name})"
+
+
+class TriggerConditionGroup(models.Model):
+    """
+    Koşul grupları - AND/OR mantığı için
+    Örnek: (Grup1 AND Grup2) OR Grup3
+    """
+
+    GROUP_TYPE_CHOICES = [
+        ('AND', 'Tümü Sağlanmalı (AND)'),
+        ('OR', 'Herhangi Biri Sağlanmalı (OR)'),
+    ]
+
+    config = models.ForeignKey(
+        'TriggerConfig',
+        on_delete=models.CASCADE,
+        related_name='condition_groups',
+        verbose_name=_("Tetikleme")
+    )
+
+    group_type = models.CharField(
+        max_length=3,
+        choices=GROUP_TYPE_CHOICES,
+        default='AND',
+        verbose_name=_("Grup Tipi")
+    )
+
+    group_order = models.IntegerField(
+        default=0,
+        verbose_name=_("Grup Sırası"),
+        help_text=_("Parantez mantığı için öncelik")
+    )
+
+    class Meta:
+        db_table = 'trigger_condition_group'
+        verbose_name = _("Koşul Grubu")
+        verbose_name_plural = _("Koşul Grupları")
+        ordering = ['group_order']
+
+    def __str__(self):
+        return f"{self.config.trigger_name} - Grup {self.group_order} ({self.group_type})"
+
+
+class TriggerCondition(models.Model):
+    """
+    Tekil koşul tanımı
+    Örnek: payload.j wl_table.k kolonunda yok mu?
+    """
+
+    CONDITION_TYPE_CHOICES = [
+        ('field_comparison', 'Alan Karşılaştırma'),
+        ('field_exists_in_table', 'Tabloda Var mı?'),
+        ('field_not_exists_in_table', 'Tabloda Yok mu?'),
+        ('field_regex', 'Regex Kontrolü'),
+        ('custom_expression', 'Özel Expression'),
+    ]
+
+    OPERATOR_CHOICES = [
+        ('equals', 'Eşittir (=)'),
+        ('not_equals', 'Eşit Değil (!=)'),
+        ('greater_than', 'Büyüktür (>)'),
+        ('less_than', 'Küçüktür (<)'),
+        ('greater_equal', 'Büyük veya Eşit (>=)'),
+        ('less_equal', 'Küçük veya Eşit (<=)'),
+        ('between', 'Arasında (Between)'),
+        ('contains', 'İçerir'),
+        ('not_contains', 'İçermez'),
+        ('starts_with', 'İle Başlar'),
+        ('ends_with', 'İle Biter'),
+        ('in_list', 'Listede Var'),
+        ('not_in_list', 'Listede Yok'),
+        ('is_null', 'Boş'),
+        ('is_not_null', 'Dolu'),
+    ]
+
+    COMPARISON_TYPE_CHOICES = [
+        ('static_value', 'Sabit Değer'),
+        ('table_column', 'Tablo Kolonu'),
+        ('payload_field', 'Payload Alanı'),
+    ]
+
+    TRANSFORM_CHOICES = [
+        ('trim', 'Boşlukları Temizle'),
+        ('uppercase', 'Büyük Harfe Çevir'),
+        ('lowercase', 'Küçük Harfe Çevir'),
+        ('strip_special', 'Özel Karakterleri Kaldır'),
+    ]
+
+    group = models.ForeignKey(
+        'TriggerConditionGroup',
+        on_delete=models.CASCADE,
+        related_name='conditions',
+        verbose_name=_("Koşul Grubu")
+    )
+
+    condition_order = models.IntegerField(
+        default=0,
+        verbose_name=_("Koşul Sırası")
+    )
+
+    # Koşul Tipi
+    condition_type = models.CharField(
+        max_length=30,
+        choices=CONDITION_TYPE_CHOICES,
+        verbose_name=_("Koşul Tipi")
+    )
+
+    # Payload Field (JSON path)
+    payload_field_path = models.CharField(
+        max_length=200,
+        verbose_name=_("Payload Alan Yolu"),
+        help_text=_("Örn: j, data.user.id, items.0.name")
+    )
+
+    # Operatör (field_comparison için)
+    operator = models.CharField(
+        max_length=20,
+        choices=OPERATOR_CHOICES,
+        null=True,
+        blank=True,
+        verbose_name=_("Operatör")
+    )
+
+    # Karşılaştırma Değeri
+    comparison_value = models.TextField(
+        null=True,
+        blank=True,
+        verbose_name=_("Karşılaştırma Değeri")
+    )
+
+    # Tablo Kontrolü
+    check_table = models.ForeignKey(
+        'TableMetadata',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='trigger_conditions',
+        verbose_name=_("Kontrol Tablosu"),
+        help_text=_("Kontrol edilecek tablo (wl, sg gibi)")
+    )
+
+    check_table_column = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True,
+        verbose_name=_("Kontrol Kolonu"),
+        help_text=_("Kontrol edilecek kolon adı")
+    )
+
+    # Regex Pattern
+    regex_pattern = models.CharField(
+        max_length=500,
+        null=True,
+        blank=True,
+        verbose_name=_("Regex Pattern")
+    )
+
+    # Field Transformation
+    transform_before_check = models.CharField(
+        max_length=50,
+        null=True,
+        blank=True,
+        choices=TRANSFORM_CHOICES,
+        verbose_name=_("Kontrol Öncesi Dönüşüm")
+    )
+
+    # Gelişmiş Karşılaştırma (Alan Karşılaştırma için)
+    # Karşılaştırma değerinin tipi (kolon, payload, sabit)
+    comparison_type = models.CharField(
+        max_length=20,
+        choices=COMPARISON_TYPE_CHOICES,
+        null=True,
+        blank=True,
+        verbose_name=_("Karşılaştırma Tipi"),
+        help_text=_("Karşılaştırma değeri nereden gelecek?")
+    )
+
+    # Karşılaştırma için tablo
+    comparison_table = models.ForeignKey(
+        'TableMetadata',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='comparison_conditions',
+        verbose_name=_("Karşılaştırma Tablosu"),
+        help_text=_("Karşılaştırma için kullanılacak tablo")
+    )
+
+    # Karşılaştırma için kolon
+    comparison_column = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True,
+        verbose_name=_("Karşılaştırma Kolonu"),
+        help_text=_("Karşılaştırma için kullanılacak kolon")
+    )
+
+    # Karşılaştırma için payload field
+    comparison_payload_field = models.CharField(
+        max_length=200,
+        null=True,
+        blank=True,
+        verbose_name=_("Karşılaştırma Payload Alanı"),
+        help_text=_("Karşılaştırma için kullanılacak payload alanı")
+    )
+
+    # Between operatörü için ikinci değer (Max)
+    comparison_type_max = models.CharField(
+        max_length=20,
+        choices=COMPARISON_TYPE_CHOICES,
+        null=True,
+        blank=True,
+        verbose_name=_("Max Karşılaştırma Tipi"),
+        help_text=_("Between için max değer nereden gelecek?")
+    )
+
+    comparison_value_max = models.TextField(
+        null=True,
+        blank=True,
+        verbose_name=_("Max Karşılaştırma Değeri"),
+        help_text=_("Between için max sabit değer")
+    )
+
+    comparison_table_max = models.ForeignKey(
+        'TableMetadata',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='comparison_conditions_max',
+        verbose_name=_("Max Karşılaştırma Tablosu")
+    )
+
+    comparison_column_max = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True,
+        verbose_name=_("Max Karşılaştırma Kolonu"),
+        help_text=_("Between için max kolon")
+    )
+
+    comparison_payload_field_max = models.CharField(
+        max_length=200,
+        null=True,
+        blank=True,
+        verbose_name=_("Max Karşılaştırma Payload Alanı"),
+        help_text=_("Between için max payload alanı")
+    )
+
+    class Meta:
+        db_table = 'trigger_condition'
+        verbose_name = _("Koşul")
+        verbose_name_plural = _("Koşullar")
+        ordering = ['condition_order']
+
+    def __str__(self):
+        return f"{self.group.config.trigger_name} - Koşul {self.condition_order}"
+
+
+class TriggerAction(models.Model):
+    """
+    Tetikleme aksiyonları
+    Koşullar sağlandığında yapılacak işlemler
+    """
+
+    ACTION_TYPE_CHOICES = [
+        ('show_popup', 'Popup Göster'),
+        ('send_email', 'Email Gönder'),
+        ('send_sms', 'SMS Gönder'),
+        ('log_message', 'Log Kaydet'),
+        ('call_webhook', 'Webhook Çağır'),
+        ('update_record', 'Kayıt Güncelle'),
+    ]
+
+    LOG_LEVEL_CHOICES = [
+        ('DEBUG', 'Debug'),
+        ('INFO', 'Info'),
+        ('WARNING', 'Warning'),
+        ('ERROR', 'Error'),
+        ('CRITICAL', 'Critical'),
+    ]
+
+    config = models.ForeignKey(
+        'TriggerConfig',
+        on_delete=models.CASCADE,
+        related_name='actions',
+        verbose_name=_("Tetikleme")
+    )
+
+    action_type = models.CharField(
+        max_length=20,
+        choices=ACTION_TYPE_CHOICES,
+        verbose_name=_("Aksiyon Tipi")
+    )
+
+    action_order = models.IntegerField(
+        default=0,
+        verbose_name=_("Aksiyon Sırası"),
+        help_text=_("Hangi aksiyon önce çalışsın")
+    )
+
+    # Popup Konfigürasyonu
+    popup_template = models.TextField(
+        null=True,
+        blank=True,
+        verbose_name=_("Popup Şablonu"),
+        help_text=_("Dinamik template: {j} kaçak giriş yaptı!")
+    )
+
+    popup_title = models.CharField(
+        max_length=200,
+        null=True,
+        blank=True,
+        verbose_name=_("Popup Başlığı")
+    )
+
+    popup_auto_close = models.IntegerField(
+        default=0,
+        verbose_name=_("Otomatik Kapanma (sn)"),
+        help_text=_("0 = otomatik kapanmaz")
+    )
+
+    # Email Konfigürasyonu
+    email_template = models.ForeignKey(
+        'EmailTemplate',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='trigger_actions',
+        verbose_name=_("Email Şablonu")
+    )
+
+    email_recipients = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("Email Alıcıları"),
+        help_text=_("['admin@example.com']")
+    )
+
+    email_subject = models.CharField(
+        max_length=200,
+        null=True,
+        blank=True,
+        verbose_name=_("Email Konusu")
+    )
+
+    email_body_template = models.TextField(
+        null=True,
+        blank=True,
+        verbose_name=_("Email İçerik Şablonu")
+    )
+
+    # SMS Konfigürasyonu
+    sms_template = models.TextField(
+        null=True,
+        blank=True,
+        verbose_name=_("SMS Şablonu")
+    )
+
+    sms_recipients = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("SMS Alıcıları"),
+        help_text=_("['+905551234567']")
+    )
+
+    # Log Konfigürasyonu
+    log_level = models.CharField(
+        max_length=10,
+        choices=LOG_LEVEL_CHOICES,
+        default='WARNING',
+        verbose_name=_("Log Seviyesi")
+    )
+
+    log_message_template = models.TextField(
+        null=True,
+        blank=True,
+        verbose_name=_("Log Mesaj Şablonu"),
+        help_text=_("Kaçak giriş: {j}")
+    )
+
+    # Webhook Konfigürasyonu
+    webhook_url = models.URLField(
+        null=True,
+        blank=True,
+        verbose_name=_("Webhook URL")
+    )
+
+    webhook_payload_template = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Webhook Payload Şablonu")
+    )
+
+    class Meta:
+        db_table = 'trigger_action'
+        verbose_name = _("Aksiyon")
+        verbose_name_plural = _("Aksiyonlar")
+        ordering = ['action_order']
+
+    def __str__(self):
+        return f"{self.config.trigger_name} - {self.get_action_type_display()}"
+
+
+class TriggerLog(models.Model):
+    """
+    Tetikleme execution logları
+    Her tetikleme çalıştırıldığında kayıt tutar
+    """
+
+    STATUS_CHOICES = [
+        ('success', 'Başarılı'),
+        ('partial_success', 'Kısmi Başarı'),
+        ('failed', 'Başarısız'),
+        ('skipped', 'Atlandı'),
+    ]
+
+    config = models.ForeignKey(
+        'TriggerConfig',
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='execution_logs',
+        verbose_name=_("Tetikleme")
+    )
+
+    integration = models.ForeignKey(
+        'IntegrationConfig',
+        on_delete=models.SET_NULL,
+        null=True,
+        verbose_name=_("Entegrasyon")
+    )
+
+    triggered_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name=_("Tetiklenme Zamanı")
+    )
+
+    # Payload ve Sonuçlar
+    payload = models.JSONField(
+        verbose_name=_("Gelen Payload"),
+        help_text=_("Webhook'tan gelen tam veri")
+    )
+
+    conditions_result = models.JSONField(
+        verbose_name=_("Koşul Sonuçları"),
+        help_text=_("Her koşulun sonucu")
+    )
+
+    final_result = models.BooleanField(
+        verbose_name=_("Nihai Sonuç"),
+        help_text=_("Tetiklendi mi?")
+    )
+
+    actions_taken = models.JSONField(
+        default=list,
+        verbose_name=_("Alınan Aksiyonlar"),
+        help_text=_("Çalıştırılan aksiyonlar ve sonuçları")
+    )
+
+    # Durum
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        verbose_name=_("Durum")
+    )
+
+    error_message = models.TextField(
+        null=True,
+        blank=True,
+        verbose_name=_("Hata Mesajı")
+    )
+
+    # Performans
+    execution_time_ms = models.IntegerField(
+        verbose_name=_("Çalışma Süresi (ms)"),
+        help_text=_("Milisaniye cinsinden execution süresi")
+    )
+
+    class Meta:
+        db_table = 'trigger_log'
+        verbose_name = _("Tetikleme Logu")
+        verbose_name_plural = _("Tetikleme Logları")
+        ordering = ['-triggered_at']
+        indexes = [
+            models.Index(fields=['-triggered_at']),
+            models.Index(fields=['config', '-triggered_at']),
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        config_name = self.config.trigger_name if self.config else "Deleted"
+        return f"{config_name} - {self.triggered_at.strftime('%Y-%m-%d %H:%M')}"
+
+
+class TriggerRateLimit(models.Model):
+    """
+    Rate limiting için cache tablosu
+    Dakika bazında tetikleme sayısını takip eder
+    """
+
+    config = models.ForeignKey(
+        'TriggerConfig',
+        on_delete=models.CASCADE,
+        verbose_name=_("Tetikleme")
+    )
+
+    window_start = models.DateTimeField(
+        verbose_name=_("Zaman Dilimi Başlangıcı")
+    )
+
+    trigger_count = models.IntegerField(
+        default=0,
+        verbose_name=_("Tetikleme Sayısı")
+    )
+
+    class Meta:
+        db_table = 'trigger_rate_limit'
+        verbose_name = _("Rate Limit")
+        verbose_name_plural = _("Rate Limitler")
+        unique_together = ['config', 'window_start']
+        indexes = [
+            models.Index(fields=['config', 'window_start']),
+        ]
+
+    def __str__(self):
+        return f"{self.config.trigger_name} - {self.window_start} ({self.trigger_count})"

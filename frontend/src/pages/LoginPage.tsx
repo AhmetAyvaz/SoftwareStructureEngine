@@ -53,7 +53,7 @@ export default function LoginPage() {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               className="w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-              placeholder="süperadmin"
+              placeholder="Kullanıcı adınızı girin"
               required
             />
           </div>
@@ -93,13 +93,6 @@ export default function LoginPage() {
             </a>
           </div>
         </form>
-
-        <div className="mt-8 pt-6 border-t text-center text-xs text-gray-500">
-          <p>Test Kullanıcıları:</p>
-          <p className="mt-2">
-            <strong>Süperadmin:</strong> süperadmin / süperadmin.123
-          </p>
-        </div>
       </div>
     </div>
   );

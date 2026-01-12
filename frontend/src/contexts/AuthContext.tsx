@@ -3,40 +3,29 @@
  * Handles user authentication state and token management
  */
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-
-interface User {
-  id: number;
-  username: string;
-  email: string;
-  first_name: string;
-  last_name: string;
-  is_staff: boolean;
-  is_superuser: boolean;
-  permissions: {
-    can_view_pages: boolean;
-    can_create_pages: boolean;
-    can_edit_pages: boolean;
-    can_delete_pages: boolean;
-    can_manage_buttons: boolean;
-    can_manage_columns: boolean;
-    can_manage_users: boolean;
-    can_manage_roles: boolean;
-    can_export_data: boolean;
-  };
-}
+import type { User, UserPermissions } from '../types';
 
 interface AuthContextType {
   user: User | null;
+  permissions: UserPermissions | null;
   login: (username: string, password: string) => Promise<void>;
   logout: () => void;
   isAuthenticated: boolean;
   loading: boolean;
+  hasSystemPermission: (permission: keyof UserPermissions['system']) => boolean;
+  canAccessPage: (pagePath: string) => boolean;
+  canViewTable: (tableName: string) => boolean;
+  canCreateInTable: (tableName: string) => boolean;
+  canUpdateInTable: (tableName: string) => boolean;
+  canDeleteInTable: (tableName: string) => boolean;
+  canSeeButton: (buttonId: number) => boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [permissions, setPermissions] = useState<UserPermissions | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -67,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (response.ok) {
         const userData = await response.json();
         setUser(userData);
+        setPermissions(userData.permissions || null);
       } else {
         localStorage.removeItem('access_token');
         localStorage.removeItem('refresh_token');
@@ -102,8 +92,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('refresh_token', data.tokens.refresh);
     localStorage.setItem('login_id', data.login_id);
 
-    // Set user
+    // Set user and permissions
     setUser(data.user);
+    setPermissions(data.user.permissions || null);
   }
 
   function logout() {
@@ -130,21 +121,73 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem('refresh_token');
     localStorage.removeItem('login_id');
 
-    // Clear user
+    // Clear user and permissions
     setUser(null);
+    setPermissions(null);
 
     // Redirect to login
     window.location.href = '/login';
   }
 
+  // Permission helper functions
+  const hasSystemPermission = (permission: keyof UserPermissions['system']): boolean => {
+    if (!user || !permissions) return false;
+    if (user.is_superuser) return true;
+    return permissions.system[permission] || false;
+  };
+
+  const canAccessPage = (pagePath: string): boolean => {
+    if (!user || !permissions) return false;
+    if (user.is_superuser) return true;
+    return permissions.pages[pagePath] || false;
+  };
+
+  const canViewTable = (tableName: string): boolean => {
+    if (!user || !permissions) return false;
+    if (user.is_superuser) return true;
+    return permissions.tables[tableName]?.can_view || false;
+  };
+
+  const canCreateInTable = (tableName: string): boolean => {
+    if (!user || !permissions) return false;
+    if (user.is_superuser) return true;
+    return permissions.tables[tableName]?.can_create || false;
+  };
+
+  const canUpdateInTable = (tableName: string): boolean => {
+    if (!user || !permissions) return false;
+    if (user.is_superuser) return true;
+    return permissions.tables[tableName]?.can_update || false;
+  };
+
+  const canDeleteInTable = (tableName: string): boolean => {
+    if (!user || !permissions) return false;
+    if (user.is_superuser) return true;
+    return permissions.tables[tableName]?.can_delete || false;
+  };
+
+  const canSeeButton = (buttonId: number): boolean => {
+    if (!user || !permissions) return false;
+    if (user.is_superuser) return true;
+    return permissions.buttons[buttonId] || false;
+  };
+
   return (
     <AuthContext.Provider
       value={{
         user,
+        permissions,
         login,
         logout,
         isAuthenticated: !!user,
         loading,
+        hasSystemPermission,
+        canAccessPage,
+        canViewTable,
+        canCreateInTable,
+        canUpdateInTable,
+        canDeleteInTable,
+        canSeeButton,
       }}
     >
       {children}

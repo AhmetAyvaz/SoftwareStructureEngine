@@ -47,22 +47,47 @@ def login_view(request):
     POST /api/auth/login/
     Body: {"username": "...", "password": "..."}
     """
-    serializer = LoginSerializer(data=request.data)
-    serializer.is_valid(raise_exception=True)
+    # DEBUG: Log incoming request
+    import logging
+    logger = logging.getLogger(__name__)
 
-    username = serializer.validated_data['username']
-    password = serializer.validated_data['password']
+    try:
+        logger.error(f"=== LOGIN REQUEST DEBUG ===")
+        logger.error(f"Request method: {request.method}")
+        logger.error(f"Request data: {request.data}")
+        logger.error(f"Content-Type: {request.content_type}")
 
-    user = authenticate(username=username, password=password)
+        serializer = LoginSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            logger.error(f"Serializer errors: {serializer.errors}")
+            return Response({
+                'error': 'Invalid request format',
+                'details': serializer.errors
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        username = serializer.validated_data['username']
+        password = serializer.validated_data['password']
+
+        logger.error(f"Login attempt - Username: '{username}', Password length: {len(password)}")
+
+        user = authenticate(username=username, password=password)
+        logger.error(f"Authentication result: {user}")
+
+    except Exception as e:
+        logger.error(f"Exception in login_view: {e}", exc_info=True)
+        raise
 
     if user is None:
-        # Log failed login
-        LoginHistory.objects.create(
-            user=User.objects.filter(username=username).first() or None,
-            ip_address=get_client_ip(request),
-            user_agent=request.META.get('HTTP_USER_AGENT', ''),
-            is_successful=False
-        )
+        # Log failed login only if user exists
+        existing_user = User.objects.filter(username=username).first()
+        if existing_user:
+            LoginHistory.objects.create(
+                user=existing_user,
+                ip_address=get_client_ip(request),
+                user_agent=request.META.get('HTTP_USER_AGENT', ''),
+                is_successful=False
+            )
 
         return Response({
             'error': 'Invalid credentials'
@@ -389,9 +414,12 @@ def reset_password_view(request):
 # ============================================================================
 
 from rest_framework.permissions import IsAdminUser
-from .serializers import GroupSerializer, RoleExtendedSerializer
+from .serializers import (
+    GroupSerializer, RoleExtendedSerializer,
+    PagePermissionSerializer, TablePermissionSerializer, ButtonPermissionSerializer
+)
 from django.contrib.auth.models import Group
-from .models import RoleExtended
+from .models import RoleExtended, PagePermission, TablePermission, ButtonPermission, UserVisibilityPermission
 
 
 class UserManagementViewSet(viewsets.ModelViewSet):
@@ -515,7 +543,8 @@ class RoleManagementViewSet(viewsets.ModelViewSet):
                 }, status=status.HTTP_403_FORBIDDEN)
 
         name = request.data.get('name')
-        permissions_data = request.data.get('permissions', {})
+        description = request.data.get('description', '')
+        system_permissions = request.data.get('system_permissions', {})
 
         if not name:
             return Response({
@@ -528,36 +557,166 @@ class RoleManagementViewSet(viewsets.ModelViewSet):
         # Create extended permissions
         RoleExtended.objects.create(
             group=group,
-            description=request.data.get('description', ''),
-            can_view_pages=permissions_data.get('can_view_pages', True),
-            can_create_pages=permissions_data.get('can_create_pages', False),
-            can_edit_pages=permissions_data.get('can_edit_pages', False),
-            can_delete_pages=permissions_data.get('can_delete_pages', False),
-            can_manage_buttons=permissions_data.get('can_manage_buttons', False),
-            can_manage_columns=permissions_data.get('can_manage_columns', False),
-            can_manage_users=permissions_data.get('can_manage_users', False),
-            can_manage_roles=permissions_data.get('can_manage_roles', False),
-            can_export_data=permissions_data.get('can_export_data', True),
+            description=description,
+            can_manage_users=system_permissions.get('can_manage_users', False),
+            can_manage_roles=system_permissions.get('can_manage_roles', False),
+            can_manage_tables=system_permissions.get('can_manage_tables', False),
+            can_manage_buttons=system_permissions.get('can_manage_buttons', False),
+            can_manage_columns=system_permissions.get('can_manage_columns', False),
+            can_manage_dialogs=system_permissions.get('can_manage_dialogs', False),
+            can_manage_integrations=system_permissions.get('can_manage_integrations', False),
+            can_manage_triggers=system_permissions.get('can_manage_triggers', False),
+            can_manage_reports=system_permissions.get('can_manage_reports', False),
+            can_manage_matchings=system_permissions.get('can_manage_matchings', False),
+            can_export_data=system_permissions.get('can_export_data', False),
         )
+
+        # Create page permissions if provided
+        page_permissions = request.data.get('page_permissions', [])
+        for page_perm in page_permissions:
+            if page_perm.get('can_access'):
+                PagePermission.objects.create(
+                    role=group,
+                    page_path=page_perm['page_path'],
+                    page_name=page_perm['page_name'],
+                    can_access=True
+                )
+
+        # Create table permissions if provided
+        table_permissions = request.data.get('table_permissions', [])
+        for table_perm in table_permissions:
+            TablePermission.objects.create(
+                role=group,
+                table_name=table_perm['table_name'],
+                can_view=table_perm.get('can_view', False),
+                can_create=table_perm.get('can_create', False),
+                can_update=table_perm.get('can_update', False),
+                can_delete=table_perm.get('can_delete', False),
+                can_export_pdf=table_perm.get('can_export_pdf', False),
+                can_export_excel=table_perm.get('can_export_excel', False),
+                can_change_view_settings=table_perm.get('can_change_view_settings', False)
+            )
+
+        # Create button permissions if provided
+        button_permissions = request.data.get('button_permissions', [])
+        for button_perm in button_permissions:
+            if button_perm.get('can_see'):
+                ButtonPermission.objects.create(
+                    role=group,
+                    button_id=button_perm['button_id'],
+                    button_name=button_perm['button_name'],
+                    table_name=button_perm['table_name'],
+                    can_see=True
+                )
+
+        # Create user visibility permissions
+        # By default, all users are visible (can_view=True)
+        # Frontend sends only users that should NOT be visible (can_view=False)
+        user_visibility_permissions = request.data.get('user_visibility_permissions', [])
+        if user_visibility_permissions:
+            # If provided, create permissions as specified
+            for user_vis_perm in user_visibility_permissions:
+                UserVisibilityPermission.objects.create(
+                    role=group,
+                    visible_user_id=user_vis_perm['visible_user'],
+                    can_view=user_vis_perm.get('can_view', True)
+                )
+        else:
+            # Default: Create permissions for all users with can_view=True
+            all_users = User.objects.all()
+            for user in all_users:
+                UserVisibilityPermission.objects.create(
+                    role=group,
+                    visible_user=user,
+                    can_view=True
+                )
 
         serializer = GroupSerializer(group)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['patch'])
     def update_permissions(self, request, pk=None):
-        """Update role permissions"""
+        """Update all role permissions (system + page + table + button)"""
         group = self.get_object()
-        permissions_data = request.data.get('permissions', {})
 
-        # Get or create extended permissions
+        # Update system permissions
+        system_permissions = request.data.get('system_permissions', {})
         extended, created = RoleExtended.objects.get_or_create(group=group)
 
-        # Update permissions
-        for key, value in permissions_data.items():
+        for key, value in system_permissions.items():
             if hasattr(extended, key):
                 setattr(extended, key, value)
 
         extended.save()
+
+        # Update page permissions
+        page_permissions = request.data.get('page_permissions', [])
+        # Delete existing
+        PagePermission.objects.filter(role=group).delete()
+        # Create new
+        for page_perm in page_permissions:
+            if page_perm.get('can_access'):
+                PagePermission.objects.create(
+                    role=group,
+                    page_path=page_perm['page_path'],
+                    page_name=page_perm['page_name'],
+                    can_access=True
+                )
+
+        # Update table permissions
+        table_permissions = request.data.get('table_permissions', [])
+        # Delete existing
+        TablePermission.objects.filter(role=group).delete()
+        # Create new
+        for table_perm in table_permissions:
+            TablePermission.objects.create(
+                role=group,
+                table_name=table_perm['table_name'],
+                can_view=table_perm.get('can_view', False),
+                can_create=table_perm.get('can_create', False),
+                can_update=table_perm.get('can_update', False),
+                can_delete=table_perm.get('can_delete', False),
+                can_export_pdf=table_perm.get('can_export_pdf', False),
+                can_export_excel=table_perm.get('can_export_excel', False),
+                can_change_view_settings=table_perm.get('can_change_view_settings', False)
+            )
+
+        # Update button permissions
+        button_permissions = request.data.get('button_permissions', [])
+        # Delete existing
+        ButtonPermission.objects.filter(role=group).delete()
+        # Create new
+        for button_perm in button_permissions:
+            if button_perm.get('can_see'):
+                ButtonPermission.objects.create(
+                    role=group,
+                    button_id=button_perm['button_id'],
+                    button_name=button_perm['button_name'],
+                    table_name=button_perm['table_name'],
+                    can_see=True
+                )
+
+        # Update user visibility permissions
+        user_visibility_permissions = request.data.get('user_visibility_permissions', [])
+        # Delete existing
+        UserVisibilityPermission.objects.filter(role=group).delete()
+        # Create new
+        if user_visibility_permissions:
+            for user_vis_perm in user_visibility_permissions:
+                UserVisibilityPermission.objects.create(
+                    role=group,
+                    visible_user_id=user_vis_perm['visible_user'],
+                    can_view=user_vis_perm.get('can_view', True)
+                )
+        else:
+            # Default: all users visible
+            all_users = User.objects.all()
+            for user in all_users:
+                UserVisibilityPermission.objects.create(
+                    role=group,
+                    visible_user=user,
+                    can_view=True
+                )
 
         serializer = GroupSerializer(group)
         return Response(serializer.data)

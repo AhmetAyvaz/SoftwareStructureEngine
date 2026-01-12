@@ -1,0 +1,13 @@
+#!/bin/bash
+
+# Veritabanını Adminer'da açan script
+# Kullanım: ./vdb_open
+
+# Adminer URL'sini tarayıcıda aç
+xdg-open "http://localhost:8080/?pgsql=megayapi_db&username=postgres&db=megayapi_master&ns=public&select=records_from_camera" 2>/dev/null || \
+open "http://localhost:8080/?pgsql=megayapi_db&username=postgres&db=megayapi_master&ns=public&select=records_from_camera" 2>/dev/null || \
+sensible-browser "http://localhost:8080/?pgsql=megayapi_db&username=postgres&db=megayapi_master&ns=public&select=records_from_camera" 2>/dev/null
+
+echo "✓ Adminer açılıyor: http://localhost:8080"
+echo "✓ Veritabanı: megayapi_master"
+echo "✓ Tablo: records_from_camera"

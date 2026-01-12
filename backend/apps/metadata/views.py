@@ -2,6 +2,7 @@
 Metadata Engine Views
 Serves table schemas and data based on metadata configuration
 """
+import logging
 from rest_framework import viewsets, status
 from rest_framework.decorators import action, api_view, permission_classes, parser_classes
 from rest_framework.response import Response
@@ -13,11 +14,14 @@ from django.utils import timezone
 from datetime import timedelta
 from decimal import Decimal
 from apps.database_manager.router import set_db_for_request, ensure_database_loaded
+
+logger = logging.getLogger(__name__)
 from .models import (
     TableMetadata, ColumnMetadata, ButtonMetadata, DialogMetadata,
     ActionMapping, CalculationRule, ConditionalRule, ActionLog, ErrorLog, Integration, AppCustomization,
     FieldMetadata, SharedTableGroup, ColumnOverride, ReportMetadata, ReportJoin, ReportParameter,
-    DialogRecordMatch, TableMatchingConfig, TableMatchingRule, TableMatchingLog
+    DialogRecordMatch, TableMatchingConfig, TableMatchingRule, TableMatchingLog,
+    PopupMetadata, PopupHistory
 )
 from .serializers import (
     TableMetadataSerializer,
@@ -45,7 +49,10 @@ from .serializers import (
     TableMatchingConfigSerializer,
     TableMatchingConfigListSerializer,
     TableMatchingRuleSerializer,
-    TableMatchingLogSerializer
+    TableMatchingLogSerializer,
+    PopupMetadataSerializer,
+    PopupMetadataListSerializer,
+    PopupHistorySerializer
 )
 from .services import IntegrationService
 from .reactive_engine import ReactiveEngine
@@ -2084,9 +2091,14 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
         dialog = self.get_object()
 
         if not dialog.linked_table:
+            # Dialog has no linked table - return empty response
             return Response({
-                'error': 'Bu dialog\'a bağlı bir tablo yok'
-            }, status=status.HTTP_400_BAD_REQUEST)
+                'table_id': None,
+                'table_name': None,
+                'display_name': None,
+                'is_child': False,
+                'columns': []
+            })
 
         linked_table = dialog.linked_table
 
@@ -4260,6 +4272,186 @@ class IntegrationLogViewSet(viewsets.ReadOnlyModelViewSet):
             return Response({'error': 'Log not found'}, status=status.HTTP_404_NOT_FOUND)
 
 
+class IntegrationQueueViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for Integration Queue
+    Manages pending/failed integration records that need manual review or retry
+    """
+    permission_classes = [AllowAny]
+    serializer_class = None  # Will be imported when needed
+
+    def get_queryset(self):
+        from .models import IntegrationQueue
+        queryset = IntegrationQueue.objects.all()
+
+        # Filter by integration
+        integration_id = self.request.query_params.get('integration_id')
+        if integration_id:
+            queryset = queryset.filter(integration_id=integration_id)
+
+        # Filter by status
+        status_filter = self.request.query_params.get('status')
+        if status_filter:
+            queryset = queryset.filter(status=status_filter)
+
+        # Filter by target table
+        target_table = self.request.query_params.get('target_table')
+        if target_table:
+            queryset = queryset.filter(target_table=target_table)
+
+        return queryset.order_by('-created_at')
+
+    def list(self, request):
+        """List all queue items with summary statistics"""
+        from .serializers import IntegrationQueueSerializer
+        from .models import IntegrationQueue
+        from django.db.models import Count
+
+        queryset = self.get_queryset()
+
+        # Get statistics
+        stats = IntegrationQueue.objects.values('status').annotate(count=Count('id'))
+        stats_dict = {s['status']: s['count'] for s in stats}
+
+        # Paginate results
+        page_size = int(request.query_params.get('page_size', 50))
+        page = int(request.query_params.get('page', 1))
+        start = (page - 1) * page_size
+        end = start + page_size
+
+        items = queryset[start:end]
+        serializer = IntegrationQueueSerializer(items, many=True)
+
+        return Response({
+            'items': serializer.data,
+            'total': queryset.count(),
+            'page': page,
+            'page_size': page_size,
+            'statistics': {
+                'pending': stats_dict.get('pending', 0),
+                'no_match': stats_dict.get('no_match', 0),
+                'multiple_matches': stats_dict.get('multiple_matches', 0),
+                'failed': stats_dict.get('failed', 0),
+                'resolved': stats_dict.get('resolved', 0),
+                'total': sum(stats_dict.values())
+            }
+        })
+
+    def retrieve(self, request, pk=None):
+        """Get specific queue item with full details"""
+        from .serializers import IntegrationQueueSerializer
+        from .models import IntegrationQueue
+        try:
+            item = IntegrationQueue.objects.get(pk=pk)
+            serializer = IntegrationQueueSerializer(item)
+            return Response(serializer.data)
+        except IntegrationQueue.DoesNotExist:
+            return Response({'error': 'Queue item not found'}, status=status.HTTP_404_NOT_FOUND)
+
+    @action(detail=True, methods=['post'])
+    def retry(self, request, pk=None):
+        """Retry processing a queue item"""
+        from .models import IntegrationQueue
+        from .integration_engine import IntegrationEngine
+
+        try:
+            item = IntegrationQueue.objects.get(pk=pk)
+
+            # Check if can retry
+            if item.retry_count >= item.max_retries:
+                return Response({
+                    'error': 'Max retries exceeded',
+                    'retry_count': item.retry_count,
+                    'max_retries': item.max_retries
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Update status
+            item.status = 'retrying'
+            item.retry_count += 1
+            item.save()
+
+            # Process again
+            engine = IntegrationEngine(item.integration)
+            result = engine.process(item.payload)
+
+            if result.get('status') == 'success':
+                item.status = 'resolved'
+                item.resolved_at = timezone.now()
+                item.resolution_notes = f'Successfully processed on retry #{item.retry_count}'
+                item.save()
+                return Response({
+                    'status': 'success',
+                    'message': 'Queue item processed successfully',
+                    'result': result
+                })
+            else:
+                item.status = 'failed' if item.retry_count >= item.max_retries else 'pending'
+                item.failure_reason = result.get('error_message', 'Unknown error')
+                item.save()
+                return Response({
+                    'status': 'failed',
+                    'message': 'Retry failed',
+                    'result': result
+                })
+
+        except IntegrationQueue.DoesNotExist:
+            return Response({'error': 'Queue item not found'}, status=status.HTTP_404_NOT_FOUND)
+
+    @action(detail=True, methods=['post'])
+    def resolve(self, request, pk=None):
+        """Manually resolve a queue item"""
+        from .models import IntegrationQueue
+        from django.utils import timezone
+
+        try:
+            item = IntegrationQueue.objects.get(pk=pk)
+            item.status = 'resolved'
+            item.resolved_at = timezone.now()
+            item.resolved_by = request.data.get('resolved_by', 'manual')
+            item.resolution_notes = request.data.get('notes', 'Manually resolved')
+            item.save()
+
+            return Response({
+                'status': 'success',
+                'message': 'Queue item resolved'
+            })
+        except IntegrationQueue.DoesNotExist:
+            return Response({'error': 'Queue item not found'}, status=status.HTTP_404_NOT_FOUND)
+
+    @action(detail=False, methods=['post'])
+    def bulk_resolve(self, request):
+        """Bulk resolve multiple queue items"""
+        from .models import IntegrationQueue
+        from django.utils import timezone
+
+        ids = request.data.get('ids', [])
+        notes = request.data.get('notes', 'Bulk resolved')
+
+        updated = IntegrationQueue.objects.filter(id__in=ids).update(
+            status='resolved',
+            resolved_at=timezone.now(),
+            resolved_by='bulk_action',
+            resolution_notes=notes
+        )
+
+        return Response({
+            'status': 'success',
+            'resolved_count': updated
+        })
+
+    @action(detail=False, methods=['delete'])
+    def clear_resolved(self, request):
+        """Delete all resolved queue items"""
+        from .models import IntegrationQueue
+
+        deleted, _ = IntegrationQueue.objects.filter(status='resolved').delete()
+
+        return Response({
+            'status': 'success',
+            'deleted_count': deleted
+        })
+
+
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def webhook_receiver(request, token):
@@ -4288,6 +4480,13 @@ def webhook_receiver(request, token):
         # Process with engine
         engine = IntegrationEngine(integration)
         result = engine.process_webhook(payload)
+
+        # Process triggers - CRITICAL: Trigger engine must be called!
+        from .trigger_engine import TriggerEngine
+        trigger_engine = TriggerEngine()
+        trigger_result = trigger_engine.process_integration_webhook(integration.id, payload)
+
+        logger.info(f"Trigger processing completed: {trigger_result}")
 
         # Calculate processing time
         processing_time = int((time.time() - start_time) * 1000)
@@ -4691,6 +4890,99 @@ class TableMatchingConfigViewSet(viewsets.ModelViewSet):
                 'error': str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
 
+    @action(detail=True, methods=['get'])
+    def queue_list(self, request, pk=None):
+        """
+        Get list of pending (queued) records for this configuration.
+        Returns records from target table where source_table_id is NULL.
+        """
+        config = self.get_object()
+
+        try:
+            target_table_name = config.target_table.table_name
+            db_alias = config.target_table.database_alias
+            
+            # Optional filter by source table
+            source_table_filter = request.query_params.get('source_table', None)
+            
+            # Pagination
+            page = int(request.query_params.get('page', 1))
+            page_size = int(request.query_params.get('page_size', 50))
+            offset = (page - 1) * page_size
+            
+            results = []
+            total_count = 0
+            
+            with connections[db_alias].cursor() as cursor:
+                # Get all columns of target table
+                # Handle both PostgreSQL (information_schema) and SQLite (PRAGMA)
+                db_engine = connections[db_alias].settings_dict['ENGINE']
+
+                if 'sqlite' in db_engine:
+                    # SQLite: use PRAGMA
+                    cursor.execute(f"PRAGMA table_info({target_table_name})")
+                    all_columns = [row[1] for row in cursor.fetchall()]  # row[1] is column name
+                else:
+                    # PostgreSQL: use information_schema
+                    cursor.execute(f"""
+                        SELECT column_name FROM information_schema.columns
+                        WHERE table_name = %s
+                        ORDER BY ordinal_position
+                    """, [target_table_name])
+                    all_columns = [row[0] for row in cursor.fetchall()]
+                
+                # Limit displayed columns to first 6 for preview
+                display_columns = all_columns[:8] if len(all_columns) > 8 else all_columns
+                
+                for source_table in config.source_tables.all():
+                    if source_table_filter and source_table.table_name != source_table_filter:
+                        continue
+                        
+                    column_name = f"{source_table.table_name}_id"
+                    
+                    # Skip if column doesn't exist
+                    if column_name not in all_columns:
+                        continue
+                    
+                    # Count total
+                    cursor.execute(
+                        f"SELECT COUNT(*) FROM {target_table_name} WHERE {column_name} IS NULL"
+                    )
+                    source_count = cursor.fetchone()[0]
+                    total_count += source_count
+                    
+                    # Fetch records
+                    columns_str = ", ".join(display_columns)
+                    cursor.execute(
+                        f"SELECT {columns_str} FROM {target_table_name} WHERE {column_name} IS NULL ORDER BY id DESC LIMIT %s OFFSET %s",
+                        [page_size, offset]
+                    )
+                    rows = cursor.fetchall()
+                    
+                    for row in rows:
+                        record = dict(zip(display_columns, row))
+                        record['_source_table'] = source_table.table_name
+                        record['_source_column'] = column_name
+                        results.append(record)
+
+            return Response({
+                'results': results,
+                'total_count': total_count,
+                'page': page,
+                'page_size': page_size,
+                'columns': display_columns,
+                'config_id': config.id,
+                'config_name': config.name,
+                'target_table': target_table_name
+            })
+
+        except Exception as e:
+            import traceback
+            return Response({
+                'error': str(e),
+                'traceback': traceback.format_exc()
+            }, status=status.HTTP_400_BAD_REQUEST)
+
     @action(detail=True, methods=['post'])
     def clear_queue(self, request, pk=None):
         """
@@ -4857,3 +5149,326 @@ class TableMatchingLogViewSet(viewsets.ReadOnlyModelViewSet):
             'average_match_score': round(avg_score, 2) if avg_score else 0,
             'average_processing_time_ms': round(avg_processing_time, 2) if avg_processing_time else 0,
         })
+
+
+class PopupMetadataViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for managing popup metadata.
+    Provides CRUD operations and user-specific popup retrieval.
+    """
+    queryset = PopupMetadata.objects.all()
+    permission_classes = [AllowAny]  # Changed to AllowAny for development
+
+    def get_serializer_class(self):
+        if self.action == 'list':
+            return PopupMetadataListSerializer
+        return PopupMetadataSerializer
+
+    def get_queryset(self):
+        queryset = PopupMetadata.objects.all()
+
+        # Filter by active status
+        is_active = self.request.query_params.get('is_active')
+        if is_active is not None:
+            queryset = queryset.filter(is_active=is_active.lower() == 'true')
+
+        return queryset.order_by('-priority', '-created_at')
+
+    @action(detail=False, methods=['get'])
+    def for_user(self, request):
+        """
+        Get active popups for the current user based on their permissions.
+        Filters by visibility settings and user's page access.
+        """
+        user = request.user
+        popups = PopupMetadata.objects.filter(is_active=True)
+
+        result = []
+        for popup in popups:
+            # Check visibility
+            if popup.visibility_type == 'all':
+                result.append(popup)
+            elif popup.visibility_type == 'roles':
+                # Check if user has any of the allowed roles
+                user_groups = list(user.groups.values_list('name', flat=True)) if user.is_authenticated else []
+                if any(role in popup.allowed_roles for role in user_groups):
+                    result.append(popup)
+                elif user.is_superuser:
+                    result.append(popup)
+            elif popup.visibility_type == 'page_access':
+                # Check if user has access to the required page
+                if popup.required_page:
+                    # TODO: Implement page access check based on PermissionMetadata
+                    result.append(popup)
+
+        serializer = PopupMetadataSerializer(result, many=True)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=['post'])
+    def trigger(self, request, pk=None):
+        """
+        Trigger a popup and create history record.
+        Accepts variable values in request body.
+        """
+        import re
+
+        popup = self.get_object()
+        user = request.user
+        variable_values = request.data.get('variables', {})
+
+        # Render content with variables
+        rendered_content = popup.content_template
+        for var_name, var_value in variable_values.items():
+            rendered_content = rendered_content.replace(f'{{{var_name}}}', str(var_value))
+
+        # Create history record
+        history = PopupHistory.objects.create(
+            popup=popup,
+            user=user if user.is_authenticated else None,
+            rendered_content=rendered_content,
+            variable_values=variable_values,
+            status='shown'
+        )
+
+        return Response({
+            'id': history.id,
+            'popup_id': popup.id,
+            'popup_title': popup.display_title,
+            'rendered_content': rendered_content,
+            'auto_close_seconds': popup.auto_close_seconds,
+            'show_close_button': popup.show_close_button,
+        })
+
+
+class PopupHistoryViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for popup history.
+    Provides user notification history and mark-as-read functionality.
+    """
+    queryset = PopupHistory.objects.all()
+    serializer_class = PopupHistorySerializer
+    permission_classes = [AllowAny]  # Changed to AllowAny for development
+
+    def get_queryset(self):
+        queryset = PopupHistory.objects.all()
+        user = self.request.user
+
+        # Filter by user if authenticated
+        if user.is_authenticated:
+            user_id = self.request.query_params.get('user_id')
+            if user_id:
+                queryset = queryset.filter(user_id=user_id)
+            else:
+                queryset = queryset.filter(user=user)
+
+        # Filter by read status
+        is_read = self.request.query_params.get('is_read')
+        if is_read is not None:
+            queryset = queryset.filter(is_read=is_read.lower() == 'true')
+
+        return queryset.order_by('-shown_at')
+
+    @action(detail=False, methods=['get'])
+    def my_notifications(self, request):
+        """
+        Get notification history for the current user.
+        Used for the notification bell icon.
+        """
+        user = request.user
+        if not user.is_authenticated:
+            return Response({'notifications': [], 'unread_count': 0})
+
+        history = PopupHistory.objects.filter(user=user).order_by('-shown_at')[:50]
+        unread_count = PopupHistory.objects.filter(user=user, is_read=False).count()
+
+        serializer = PopupHistorySerializer(history, many=True)
+        return Response({
+            'notifications': serializer.data,
+            'unread_count': unread_count,
+        })
+
+    @action(detail=True, methods=['post'])
+    def mark_read(self, request, pk=None):
+        """
+        Mark a notification as read.
+        """
+        history = self.get_object()
+        history.is_read = True
+        history.save()
+        return Response({'status': 'success'})
+
+    @action(detail=False, methods=['post'])
+    def mark_all_read(self, request):
+        """
+        Mark all notifications as read for the current user.
+        """
+        user = request.user
+        if user.is_authenticated:
+            PopupHistory.objects.filter(user=user, is_read=False).update(is_read=True)
+        return Response({'status': 'success'})
+
+    @action(detail=True, methods=['post'])
+    def close(self, request, pk=None):
+        """
+        Mark a popup as closed by user.
+        """
+        history = self.get_object()
+        history.status = 'closed'
+        history.closed_at = timezone.now()
+        history.save()
+        return Response({'status': 'success'})
+
+
+# ==================== TRIGGER SYSTEM VIEWSETS ====================
+
+class TriggerConfigViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for managing trigger configurations
+    """
+    from apps.metadata.models import TriggerConfig
+    from apps.metadata.serializers import (
+        TriggerConfigSerializer,
+        TriggerConfigListSerializer,
+        TriggerConfigCreateSerializer
+    )
+
+    queryset = TriggerConfig.objects.all()
+    permission_classes = [AllowAny]  # TODO: Add proper permissions
+
+    def get_serializer_class(self):
+        if self.action in ['create', 'update', 'partial_update']:
+            from apps.metadata.serializers import TriggerConfigCreateSerializer
+            return TriggerConfigCreateSerializer
+        elif self.action == 'list':
+            from apps.metadata.serializers import TriggerConfigListSerializer
+            return TriggerConfigListSerializer
+        from apps.metadata.serializers import TriggerConfigSerializer
+        return TriggerConfigSerializer
+
+    def get_queryset(self):
+        from apps.metadata.models import TriggerConfig
+        queryset = TriggerConfig.objects.all()
+
+        # Filter by integration
+        integration_id = self.request.query_params.get('integration')
+        if integration_id:
+            queryset = queryset.filter(integration_id=integration_id)
+
+        # Filter by active status
+        is_active = self.request.query_params.get('is_active')
+        if is_active is not None:
+            queryset = queryset.filter(is_active=is_active.lower() == 'true')
+
+        # Filter by trigger source
+        trigger_source = self.request.query_params.get('trigger_source')
+        if trigger_source:
+            queryset = queryset.filter(trigger_source=trigger_source)
+
+        return queryset.prefetch_related(
+            'condition_groups__conditions__check_table',
+            'actions'
+        ).order_by('-priority', '-created_at')
+
+    @action(detail=True, methods=['post'])
+    def test(self, request, pk=None):
+        """
+        Test a trigger with sample payload
+        """
+        from apps.metadata.trigger_engine import TriggerEngine
+
+        trigger = self.get_object()
+        payload = request.data.get('payload', {})
+
+        if not payload:
+            return Response(
+                {'error': 'Payload is required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            engine = TriggerEngine()
+            # Test conditions only
+            condition_results, final_result = engine._evaluate_conditions(trigger, payload)
+            should_trigger = engine._should_trigger(trigger, final_result)
+
+            return Response({
+                'trigger_name': trigger.trigger_name,
+                'condition_results': condition_results,
+                'final_result': final_result,
+                'should_trigger': should_trigger,
+                'trigger_logic': trigger.trigger_logic,
+            })
+        except Exception as e:
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+
+class TriggerLogViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    ViewSet for viewing trigger execution logs (read-only)
+    """
+    from apps.metadata.models import TriggerLog
+    from apps.metadata.serializers import TriggerLogSerializer
+
+    queryset = TriggerLog.objects.all()
+    serializer_class = TriggerLogSerializer
+    permission_classes = [AllowAny]  # TODO: Add proper permissions
+
+    def get_queryset(self):
+        from apps.metadata.models import TriggerLog
+        queryset = TriggerLog.objects.all()
+
+        # Filter by trigger config
+        config_id = self.request.query_params.get('config')
+        if config_id:
+            queryset = queryset.filter(config_id=config_id)
+
+        # Filter by integration
+        integration_id = self.request.query_params.get('integration')
+        if integration_id:
+            queryset = queryset.filter(integration_id=integration_id)
+
+        # Filter by status
+        log_status = self.request.query_params.get('status')
+        if log_status:
+            queryset = queryset.filter(status=log_status)
+
+        # Filter by date range
+        date_from = self.request.query_params.get('date_from')
+        if date_from:
+            queryset = queryset.filter(triggered_at__gte=date_from)
+
+        date_to = self.request.query_params.get('date_to')
+        if date_to:
+            queryset = queryset.filter(triggered_at__lte=date_to)
+
+        return queryset.select_related(
+            'config',
+            'integration'
+        ).order_by('-triggered_at')
+
+    @action(detail=False, methods=['get'])
+    def stats(self, request):
+        """
+        Get trigger execution statistics
+        """
+        from apps.metadata.models import TriggerLog
+        from django.db.models import Count, Avg, Q
+
+        config_id = request.query_params.get('config')
+
+        queryset = TriggerLog.objects.all()
+        if config_id:
+            queryset = queryset.filter(config_id=config_id)
+
+        stats = queryset.aggregate(
+            total=Count('id'),
+            success=Count('id', filter=Q(status='success')),
+            failed=Count('id', filter=Q(status='failed')),
+            skipped=Count('id', filter=Q(status='skipped')),
+            avg_execution_time=Avg('execution_time_ms')
+        )
+
+        return Response(stats)
