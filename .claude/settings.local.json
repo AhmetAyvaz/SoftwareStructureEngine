@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install)",
+      "Bash(python manage.py runserver:*)",
+      "Bash(npm run dev:*)",
+      "Bash(pip install:*)",
+      "Bash(python manage.py migrate:*)",
+      "Bash(curl:*)",
+      "Bash(python:*)",
+      "Bash(test:*)",
+      "Bash(backend/venv/Scripts/pip install:*)",
+      "Bash(backend/venv/Scripts/python:*)",
+      "Bash(start chrome http://localhost:5174 http://localhost:8000)",
+      "Bash(start chrome http://localhost:5174)",
+      "Bash(start chrome http://localhost:5175)",
+      "Bash(start chrome http://localhost:5176)",
+      "Bash(sqlite3 db.sqlite3 \"SELECT COUNT\\(*\\) FROM sisteme_giris_i_slemleri;\")"
+    ]
+  }
+}

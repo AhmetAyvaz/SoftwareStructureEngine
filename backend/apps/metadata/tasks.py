@@ -25,7 +25,7 @@ def execute_interval_integrations(self):
     from apps.metadata.models import Integration, TableMetadata
     from apps.metadata.services import IntegrationService
 
-    logger.info("🔄 Starting interval integration execution check...")
+    logger.info("[SYNC] Starting interval integration execution check...")
 
     # Get all active integrations with on_interval trigger
     integrations = Integration.objects.filter(
@@ -52,7 +52,7 @@ def execute_interval_integrations(self):
             if not should_execute:
                 continue
 
-            logger.info(f"⏰ Executing integration: {integration.name} (ID: {integration.id})")
+            logger.info(f"   [TIME] Executing integration: {integration.name} (ID: {integration.id})")
 
             # Execute based on target type
             if integration.target_type == 'table' and integration.target_table:
@@ -69,14 +69,14 @@ def execute_interval_integrations(self):
 
         except Exception as e:
             error_count += 1
-            logger.error(f"❌ Error executing integration {integration.name}: {str(e)}")
+            logger.error(f"   [ERROR] Error executing integration {integration.name}: {str(e)}")
 
             # Update error statistics
             integration.error_count = (integration.error_count or 0) + 1
             integration.last_error = str(e)
             integration.save(update_fields=['error_count', 'last_error'])
 
-    logger.info(f"✅ Integration execution complete. Executed: {executed_count}, Errors: {error_count}")
+    logger.info(f"   [OK] Integration execution complete. Executed: {executed_count}, Errors: {error_count}")
 
     return {
         'executed': executed_count,
@@ -107,7 +107,7 @@ def execute_table_integration(integration):
 
         # Check if we should apply to existing records
         if not integration.apply_to_existing_records:
-            logger.info(f"  ⏭️  Skipping existing records (apply_to_existing_records=False)")
+            logger.info(f"   [SKIP] Skipping existing records (apply_to_existing_records=False)")
             return 0
 
         # Initialize integration service
@@ -133,9 +133,9 @@ def execute_table_integration(integration):
                     where_clause = " AND ".join(conditions)
                     query = f"{base_query} WHERE {where_clause}"
                     cursor.execute(query, params)
-                    logger.info(f"  📋 Applied filter: {integration.record_filter}")
+                    logger.info(f"   [FILTER] Applied filter: {integration.record_filter}")
                 except Exception as e:
-                    logger.error(f"  ✗ Invalid record filter: {e}")
+                    logger.error(f"   [ERROR] Invalid record filter: {e}")
                     cursor.execute(base_query)
             else:
                 cursor.execute(base_query)
@@ -179,10 +179,10 @@ def execute_table_integration(integration):
                                 [value, row_id]
                             )
                             updated_count += 1
-                            logger.debug(f"  ✓ Updated {table_name}.{integration.column_field_name} (row {row_id}): {value}")
+                            logger.debug(f"   [OK] Updated {table_name}.{integration.column_field_name} (row {row_id}): {value}")
 
                 except Exception as e:
-                    logger.error(f"  ✗ Error updating record {row_id}: {str(e)}")
+                    logger.error(f"   [ERROR] Error updating record {row_id}: {str(e)}")
 
                     # Handle error based on integration settings
                     if integration.on_error == 'use_default' and integration.error_default_value:
@@ -265,7 +265,7 @@ def execute_integration_for_record(integration_id, record_id):
                             f"UPDATE {table_name} SET {integration.column_field_name} = %s WHERE id = %s",
                             [value, record_id]
                         )
-                        logger.info(f"✓ Integration executed: {integration.name} for record {record_id}")
+                        logger.info(f"   [OK] Integration executed: {integration.name} for record {record_id}")
                         return True
 
         return False
@@ -312,7 +312,7 @@ def execute_table_matching_periodic(self):
     from apps.metadata.models import TableMatchingConfig
     from apps.metadata.table_matching_engine import TableMatchingEngine
 
-    logger.info("🔄 Starting periodic table matching execution...")
+    logger.info("[SYNC] Starting periodic table matching execution...")
 
     # Get all active configs with periodic matching enabled
     configs = TableMatchingConfig.objects.filter(
@@ -339,7 +339,7 @@ def execute_table_matching_periodic(self):
             if not should_execute:
                 continue
 
-            logger.info(f"⏰ Executing table matching: {config.name} (ID: {config.id})")
+            logger.info(f"   [TIME] Executing table matching: {config.name} (ID: {config.id})")
 
             # Execute matching for pending records
             engine = TableMatchingEngine(config)
@@ -349,17 +349,17 @@ def execute_table_matching_periodic(self):
             total_matched += result.get('successful', 0)
 
             logger.info(
-                f"   ✓ Processed {result.get('total_processed', 0)} records, "
+                f"   [OK] Processed {result.get('total_processed', 0)} records, "
                 f"matched {result.get('successful', 0)}, "
                 f"failed {result.get('failed', 0)}"
             )
 
         except Exception as e:
             error_count += 1
-            logger.error(f"❌ Error executing table matching {config.name}: {str(e)}")
+            logger.error(f"   [ERROR] Error executing table matching {config.name}: {str(e)}")
 
     logger.info(
-        f"✅ Periodic table matching complete. "
+        f"   [OK] Periodic table matching complete. "
         f"Executed: {executed_count}, Matched: {total_matched}, Errors: {error_count}"
     )
 
@@ -393,12 +393,12 @@ def execute_table_matching_for_record(config_id, target_record_id, triggered_by=
         config = TableMatchingConfig.objects.select_related('target_table').get(id=config_id)
 
         if not config.is_active:
-            logger.info(f"⏭️ Config {config.name} is not active, skipping")
+            logger.info(f"   [SKIP] Config {config.name} is not active, skipping")
             return {'status': 'skipped', 'reason': 'config_inactive'}
 
         # Check if auto-match is enabled
         if not config.auto_match_enabled:
-            logger.info(f"⏭️ Auto-match disabled for {config.name}, skipping")
+            logger.info(f"   [SKIP] Auto-match disabled for {config.name}, skipping")
             return {'status': 'skipped', 'reason': 'auto_match_disabled'}
 
         # Check trigger settings
@@ -409,7 +409,7 @@ def execute_table_matching_for_record(config_id, target_record_id, triggered_by=
         elif triggered_by == 'page_refresh' and not config.trigger_on_page_refresh:
             return {'status': 'skipped', 'reason': 'trigger_disabled'}
 
-        logger.info(f"🎯 Matching record {target_record_id} for config {config.name} (triggered by: {triggered_by})")
+        logger.info(f"   [TARGET] Matching record {target_record_id} for config {config.name} (triggered by: {triggered_by})")
 
         engine = TableMatchingEngine(config)
         result = engine.match_target_record(
@@ -417,7 +417,7 @@ def execute_table_matching_for_record(config_id, target_record_id, triggered_by=
             triggered_by=triggered_by
         )
 
-        logger.info(f"✓ Matching result: {result['status']}")
+        logger.info(f"   [OK] Matching result: {result['status']}")
         return result
 
     except TableMatchingConfig.DoesNotExist:
@@ -437,7 +437,7 @@ def execute_all_table_matchings():
     from apps.metadata.models import TableMatchingConfig
     from apps.metadata.table_matching_engine import TableMatchingEngine
 
-    logger.info("🔄 Executing all table matchings manually...")
+    logger.info("[SYNC] Executing all table matchings manually...")
 
     configs = TableMatchingConfig.objects.filter(is_active=True)
     total_processed = 0
@@ -453,17 +453,17 @@ def execute_all_table_matchings():
             total_matched += result.get('successful', 0)
 
             logger.info(
-                f"✓ {config.name}: processed {result.get('total_processed', 0)}, "
+                f"   [OK] {config.name}: processed {result.get('total_processed', 0)}, "
                 f"matched {result.get('successful', 0)}"
             )
 
         except Exception as e:
             error_msg = f"{config.name}: {str(e)}"
             errors.append(error_msg)
-            logger.error(f"❌ {error_msg}")
+            logger.error(f"   [ERROR] {error_msg}")
 
     logger.info(
-        f"✅ Manual matching complete. "
+        f"   [OK] Manual matching complete. "
         f"Processed: {total_processed}, Matched: {total_matched}, Errors: {len(errors)}"
     )
 

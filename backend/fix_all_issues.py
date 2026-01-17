@@ -29,9 +29,9 @@ def fix_issues():
         )
         count = bb_columns.count()
         bb_columns.delete()
-        print(f"   ✓ {count} adet 'bb' kolonu silindi")
+        print(f"   [OK] {count} adet 'bb' kolonu silindi")
     except Exception as e:
-        print(f"   ⚠ Hata: {e}")
+        print(f"   [!] Hata: {e}")
 
     # 2. Bakalim tablosu için veritabanını oluştur
     print("\n2. Bakalim tablosunu veritabanında oluşturuyorum...")
@@ -42,7 +42,7 @@ def fix_issues():
         # Tablo var mı kontrol et
         cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='bakalim'")
         if cursor.fetchone():
-            print("   ⚠ Tablo zaten var, siliniyor...")
+            print("   [!] Tablo zaten var, siliniyor...")
             cursor.execute("DROP TABLE bakalim")
 
         # Tabloyu oluştur
@@ -65,9 +65,9 @@ def fix_issues():
 
         conn.commit()
         conn.close()
-        print("   ✓ Bakalim tablosu oluşturuldu ve örnek veriler eklendi")
+        print("   [OK] Bakalim tablosu oluşturuldu ve örnek veriler eklendi")
     except Exception as e:
-        print(f"   ✗ Hata: {e}")
+        print(f"   [X] Hata: {e}")
 
     # 3. Bakalim tablosu için metadata kolonları oluştur
     print("\n3. Bakalim tablosu için kolonları oluşturuyorum...")
@@ -132,12 +132,12 @@ def fix_issues():
                 **col_data
             )
 
-        print(f"   ✓ {len(columns)} kolon oluşturuldu")
+        print(f"   [OK] {len(columns)} kolon oluşturuldu")
 
     except TableMetadata.DoesNotExist:
-        print("   ⚠ Bakalim tablosu metadata'da bulunamadı!")
+        print("   [!] Bakalim tablosu metadata'da bulunamadı!")
     except Exception as e:
-        print(f"   ✗ Hata: {e}")
+        print(f"   [X] Hata: {e}")
 
     print("\n" + "=" * 60)
     print("DÜZELTİLME TAMAMLANDI!")

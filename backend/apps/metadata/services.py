@@ -271,7 +271,7 @@ class IntegrationService:
                         if column.integration_id and column.integration_id in integration_mapping:
                             mapped_value = integration_mapping[column.integration_id]
                             merged_data[column.column_name] = mapped_value
-                            print(f"✓ Mapped via integration_id: {column.integration_id} → {column.column_name} = {mapped_value}")
+                            print(f"   [OK] Mapped via integration_id: {column.integration_id} → {column.column_name} = {mapped_value}")
                         else:
                             # Fallback to old field_mapping system
                             mapped_value = self.map_external_data(column, func_result.get('data', func_result))
@@ -309,7 +309,7 @@ class IntegrationService:
                         if column.integration_id and column.integration_id in integration_mapping:
                             mapped_value = integration_mapping[column.integration_id]
                             merged_data[column.column_name] = mapped_value
-                            print(f"✓ Mapped via integration_id: {column.integration_id} → {column.column_name} = {mapped_value}")
+                            print(f"   [OK] Mapped via integration_id: {column.integration_id} → {column.column_name} = {mapped_value}")
                         else:
                             # Fallback to old field_mapping system
                             mapped_value = self.map_external_data(column, func_result.get('data', func_result))
@@ -331,7 +331,7 @@ class IntegrationService:
             format_str = column.timestamp_format or '%d/%m/%Y %H:%M:%S'
             current_time = datetime.now().strftime(format_str)
             merged_data[column.column_name] = current_time
-            print(f"✓ AUTO-TIMESTAMP: {column.column_name} = {current_time} (format: {format_str})")
+            print(f"   [OK] AUTO-TIMESTAMP: {column.column_name} = {current_time} (format: {format_str})")
 
         return merged_data
 
@@ -451,16 +451,16 @@ def get_data_from_json_source(integration, row_id: Optional[int] = None) -> Dict
             if os.path.exists(file_path):
                 with open(file_path, 'r', encoding='utf-8') as f:
                     data_source = json.load(f)
-                print(f"✓ JSON dosyadan okundu: {integration.json_file_path}")
+                print(f"   [OK] JSON dosyadan okundu: {integration.json_file_path}")
             else:
-                print(f"⚠️  JSON dosya bulunamadı: {file_path}")
+                print(f"   [!] JSON dosya bulunamadı: {file_path}")
         except Exception as e:
-            print(f"✗ JSON dosya okuma hatası: {e}")
+            print(f"   [X] JSON dosya okuma hatası: {e}")
 
     # 2. Dosya yoksa inline JSON'u kullan
     if data_source is None and integration.json_data:
         data_source = integration.json_data
-        print(f"✓ Inline JSON kullanıldı")
+        print(f"   [OK] Inline JSON kullanıldı")
 
     # 3. Hiçbiri yoksa boş dict dön
     if data_source is None:
@@ -472,7 +472,7 @@ def get_data_from_json_source(integration, row_id: Optional[int] = None) -> Dict
         if row_key in data_source:
             return data_source[row_key]
         else:
-            print(f"⚠️  Row ID {row_id} için veri bulunamadı")
+            print(f"   [!] Row ID {row_id} için veri bulunamadı")
             return {}
 
     # 5. Row ID yoksa tüm veriyi dön

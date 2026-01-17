@@ -1679,8 +1679,8 @@ class ActionLog(models.Model):
         ]
 
     def __str__(self):
-        status = "✓" if self.success else "✗"
-        return f"{status} {self.source_id} → {self.target_id} @ {self.created_at}"
+        status = "OK" if self.success else "FAIL"
+        return f"{status} {self.source_id} -> {self.target_id} @ {self.created_at}"
 
 
 class ErrorLog(models.Model):

@@ -61,7 +61,7 @@ class Command(BaseCommand):
             self.stdout.write(f"Missing columns: {len(missing)}")
 
             if not missing:
-                self.stdout.write(self.style.SUCCESS("✓ All columns are synced!"))
+                self.stdout.write(self.style.SUCCESS("[OK] All columns are synced!"))
                 continue
 
             # Add missing columns
@@ -100,15 +100,15 @@ class Command(BaseCommand):
                         cursor.execute(sql)
 
                     self.stdout.write(
-                        self.style.SUCCESS(f"  ✓ Added: {col_name} ({sql_type})")
+                        self.style.SUCCESS(f"  [OK] Added: {col_name} ({sql_type})")
                     )
                     total_added += 1
 
                 except Exception as e:
                     self.stdout.write(
-                        self.style.ERROR(f"  ✗ Failed to add {col_name}: {e}")
+                        self.style.ERROR(f"  [ERROR] Failed to add {col_name}: {e}")
                     )
 
         self.stdout.write(f"\n{'='*60}")
-        self.stdout.write(self.style.SUCCESS(f"✅ Sync complete! Added {total_added} columns."))
+        self.stdout.write(self.style.SUCCESS(f"[OK] Sync complete! Added {total_added} columns."))
         self.stdout.write('='*60)

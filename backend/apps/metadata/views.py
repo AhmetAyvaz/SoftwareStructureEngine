@@ -2,6 +2,7 @@
 Metadata Engine Views
 Serves table schemas and data based on metadata configuration
 """
+import logging
 from rest_framework import viewsets, status
 from rest_framework.decorators import action, api_view, permission_classes, parser_classes
 from rest_framework.response import Response
@@ -49,6 +50,8 @@ from .serializers import (
 )
 from .services import IntegrationService
 from .reactive_engine import ReactiveEngine
+
+logger = logging.getLogger(__name__)
 
 
 class TableMetadataViewSet(viewsets.ModelViewSet):
@@ -116,8 +119,8 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
         if columns_data is not None:
             from .models import ColumnMetadata
 
-            print(f"\n📝 Updating columns for table: {instance.table_name}")
-            print(f"   Columns in request: {len(columns_data)}")
+            logger.info(f"\n📝 Updating columns for table: {instance.table_name}")
+            logger.info(f"   Columns in request: {len(columns_data)}")
 
             # Get existing column IDs
             existing_columns = ColumnMetadata.objects.filter(table=instance)
@@ -127,7 +130,7 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
             # Delete columns that are not in incoming data
             columns_to_delete = existing_ids - incoming_ids
             if columns_to_delete:
-                print(f"   🗑️ Deleting {len(columns_to_delete)} columns: {columns_to_delete}")
+                logger.info(f"   🗑️ Deleting {len(columns_to_delete)} columns: {columns_to_delete}")
                 ColumnMetadata.objects.filter(id__in=columns_to_delete).delete()
 
             # Update or create columns
@@ -143,9 +146,9 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                             if field not in ['id', 'table']:
                                 setattr(column, field, value)
                         column.save()
-                        print(f"   ✅ Updated column: {column.column_name}")
+                        logger.info(f"   ✅ Updated column: {column.column_name}")
                     except ColumnMetadata.DoesNotExist:
-                        print(f"   ⚠️ Column {col_id} not found, skipping")
+                        logger.warning(f"   ⚠️ Column {col_id} not found, skipping")
                 else:
                     # Create new column
                     col_data_copy = col_data.copy()
@@ -153,7 +156,7 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                     # Remove 'id' if present (shouldn't be for new columns)
                     col_data_copy.pop('id', None)
                     column = ColumnMetadata.objects.create(**col_data_copy)
-                    print(f"   ✅ Created new column: {column.column_name}")
+                    logger.info(f"   ✅ Created new column: {column.column_name}")
 
         if getattr(instance, '_prefetched_objects_cache', None):
             instance._prefetched_objects_cache = {}
@@ -677,7 +680,7 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
         from django.db import connections
         connections.close_all()
 
-        print(f"\n🔎 DATA FETCH STARTED for table: {table_name}\n")
+        logger.info(f"\n🔎 DATA FETCH STARTED for table: {table_name}\n")
         try:
             table_meta = TableMetadata.objects.get(table_name=table_name)
 
@@ -757,10 +760,10 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                 )
 
             # Debug: Check if timestamp columns are included
-            print(f"🔍 DATA RETRIEVAL DEBUG for table '{table_name}':")
-            print(f"   Visible columns: {column_names}")
-            print(f"   Has kayit_zamani: {'kayit_zamani' in column_names}")
-            print(f"   Has created_at: {'created_at' in column_names}")
+            logger.info(f"🔍 DATA RETRIEVAL DEBUG for table '{table_name}':")
+            logger.info(f"   Visible columns: {column_names}")
+            logger.info(f"   Has kayit_zamani: {'kayit_zamani' in column_names}")
+            logger.info(f"   Has created_at: {'created_at' in column_names}")
 
             # Build SELECT query with proper casting for string columns
             # CRITICAL FIX: CAST TIMESTAMP columns as TEXT to prevent Django from parsing them as datetime
@@ -771,7 +774,7 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                     # This prevents Django from trying to parse Turkish format timestamps
                     # Works for ANY date format, ANY table, ANY new table you create!
                     select_parts.append(f"CAST({col.column_name} AS TEXT) as {col.column_name}")
-                    print(f"   ✓ Casting {col.column_name} as TEXT (data_type={col.data_type})")
+                    logger.info(f"   ✓ Casting {col.column_name} as TEXT (data_type={col.data_type})")
                 else:
                     select_parts.append(col.column_name)
             select_clause = ', '.join(select_parts)
@@ -793,7 +796,7 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                     for row in check_cursor.fetchall():
                         db_column_info[row[0]] = row[1]
             except Exception as e:
-                print(f"   ⚠️ Could not fetch column info from DB: {e}")
+                logger.warning(f"   ⚠️ Could not fetch column info from DB: {e}")
                 # fallback to metadata columns with unknown type
                 for col_name in column_names:
                     db_column_info[col_name] = 'unknown'
@@ -804,7 +807,7 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                     if filter_value and str(filter_value).strip():
                         # Skip filter columns that don't exist in the table
                         if col_name not in db_column_info:
-                            print(f"   ⚠️ Skipping filter for non-existent column: {col_name}")
+                            logger.warning(f"   ⚠️ Skipping filter for non-existent column: {col_name}")
                             continue
                         
                         col_type = db_column_info[col_name]
@@ -867,13 +870,13 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                     {order_clause}
                     LIMIT {page_size} OFFSET {offset}
                 """
-                print(f"   Query: {query}")
+                logger.info(f"   Query: {query}")
                 cursor.execute(query, filter_params)
                 rows = cursor.fetchall()
-                print(f"   Fetched {len(rows)} rows")
+                logger.info(f"   Fetched {len(rows)} rows")
                 if rows and len(rows) > 0:
-                    print(f"   Full row data: {rows[0]}")
-                    print(f"   Row has {len(rows[0])} columns, expected {len(visible_columns)} columns")
+                    logger.info(f"   Full row data: {rows[0]}")
+                    logger.info(f"   Row has {len(rows[0])} columns, expected {len(visible_columns)} columns")
 
             # Format data
             data = []
@@ -966,11 +969,11 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                         engine = TableMatchingEngine(config)
                         # Match pending records (NULL source_table_id) - limit to 10 for quick response
                         result = engine.match_pending_records(limit=10)
-                        print(f"🔄 Page refresh triggered matching for config '{config.name}': {result}")
+                        logger.info(f"🔄 Page refresh triggered matching for config '{config.name}': {result}")
                     except Exception as me:
-                        print(f"⚠️ Matching error for config '{config.name}': {me}")
+                        logger.error(f"⚠️ Matching error for config '{config.name}': {me}")
             except Exception as te:
-                print(f"⚠️ Table matching trigger error: {te}")
+                logger.error(f"⚠️ Table matching trigger error: {te}")
 
             return Response({
                 'schema': schema_data,
@@ -1085,10 +1088,10 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                         # Update row_dict with integration result
                         if value is not None:
                             row_dict[integration.column_field_name] = value
-                            print(f"✅ Dialog Integration '{integration.name}' executed: {integration.column_field_name} = {value}")
+                            logger.info(f"✅ Dialog Integration '{integration.name}' executed: {integration.column_field_name} = {value}")
 
                     except Exception as e:
-                        print(f"❌ Dialog Integration '{integration.name}' failed: {str(e)}")
+                        logger.error(f"❌ Dialog Integration '{integration.name}' failed: {str(e)}")
                         # Don't fail the whole request, just skip this integration
 
             return Response({
@@ -1354,23 +1357,23 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
             column_mappings = request.data.get('column_mappings', {})
 
             # Debug logging
-            print(f"\n🔍 Button Execute Debug:")
-            print(f"   Table: {table_name}")
-            print(f"   Actual DB Table: {actual_db_table}")
-            print(f"   Button: {button_name}")
-            print(f"   Action: {action_type}")
-            print(f"   Row ID: {row_id}")
-            print(f"   Form Data: {form_data}")
-            print(f"   Column Mappings: {column_mappings}")
-            print(f"   Database: {db_alias}\n")
+            logger.info(f"\n🔍 Button Execute Debug:")
+            logger.info(f"   Table: {table_name}")
+            logger.info(f"   Actual DB Table: {actual_db_table}")
+            logger.info(f"   Button: {button_name}")
+            logger.info(f"   Action: {action_type}")
+            logger.info(f"   Row ID: {row_id}")
+            logger.info(f"   Form Data: {form_data}")
+            logger.info(f"   Column Mappings: {column_mappings}")
+            logger.info(f"   Database: {db_alias}\n")
 
             # Check for button-triggered auto_timestamp columns (UPDATE operations)
             if row_id:  # This is an UPDATE operation on an existing record
                 from datetime import datetime
 
-                print(f"\n🔍 BUTTON-TRIGGERED TIMESTAMP CHECK:")
-                print(f"   Button ID: {button.id}")
-                print(f"   Button Name: {button_name}")
+                logger.info(f"\n🔍 BUTTON-TRIGGERED TIMESTAMP CHECK:")
+                logger.info(f"   Button ID: {button.id}")
+                logger.info(f"   Button Name: {button_name}")
 
                 # Find columns that should be updated when this button is pressed
                 button_triggered_columns = ColumnMetadata.objects.filter(
@@ -1380,7 +1383,7 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                     auto_timestamp_button=button
                 )
 
-                print(f"   📋 Found {button_triggered_columns.count()} button-triggered timestamp columns")
+                logger.info(f"   📋 Found {button_triggered_columns.count()} button-triggered timestamp columns")
 
                 for col in button_triggered_columns:
                     format_str = col.timestamp_format or '%d/%m/%Y %H:%M:%S'
@@ -1390,16 +1393,16 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                     if not column_mappings:
                         column_mappings = {}
                     column_mappings[col.column_name] = current_time
-                    print(f"   ✅ BUTTON-TRIGGERED TIMESTAMP: {col.column_name} = {current_time}")
+                    logger.info(f"   ✅ BUTTON-TRIGGERED TIMESTAMP: {col.column_name} = {current_time}")
 
-                print(f"   column_mappings after button trigger: {column_mappings}\n")
+                logger.info(f"   column_mappings after button trigger: {column_mappings}\n")
 
             # Check for auto_trigger_timestamp
             if button.auto_trigger_timestamp and button.auto_trigger_column:
                 from datetime import datetime
 
-                print(f"\n🔍 AUTO TRIGGER TIMESTAMP:")
-                print(f"   Column: {button.auto_trigger_column}")
+                logger.info(f"\n🔍 AUTO TRIGGER TIMESTAMP:")
+                logger.info(f"   Column: {button.auto_trigger_column}")
 
                 # Get column metadata to determine proper format based on data type
                 try:
@@ -1414,15 +1417,15 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                     if target_column_meta.data_type == 'date':
                         # SQLite date format: YYYY-MM-DD
                         format_str = '%Y-%m-%d'
-                        print(f"   Column type: date → Format: YYYY-MM-DD")
+                        logger.info(f"   Column type: date → Format: YYYY-MM-DD")
                     elif target_column_meta.data_type == 'time':
                         # SQLite time format: HH:MM:SS
                         format_str = '%H:%M:%S'
-                        print(f"   Column type: time → Format: HH:MM:SS")
+                        logger.info(f"   Column type: time → Format: HH:MM:SS")
                     else:  # datetime
                         # SQLite datetime format: YYYY-MM-DD HH:MM:SS
                         format_str = '%Y-%m-%d %H:%M:%S'
-                        print(f"   Column type: datetime → Format: YYYY-MM-DD HH:MM:SS")
+                        logger.info(f"   Column type: datetime → Format: YYYY-MM-DD HH:MM:SS")
 
                     current_time = datetime.now().strftime(format_str)
 
@@ -1430,12 +1433,12 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                     if not column_mappings:
                         column_mappings = {}
                     column_mappings[button.auto_trigger_column] = current_time
-                    print(f"   ✅ AUTO TRIGGER: {button.auto_trigger_column} = {current_time}\n")
+                    logger.info(f"   ✅ AUTO TRIGGER: {button.auto_trigger_column} = {current_time}\n")
 
                 except ColumnMetadata.DoesNotExist:
-                    print(f"   ❌ Column {button.auto_trigger_column} not found in table metadata")
+                    logger.error(f"   ❌ Column {button.auto_trigger_column} not found in table metadata")
                 except Exception as e:
-                    print(f"   ❌ Error in auto trigger: {str(e)}")
+                    logger.error(f"   ❌ Error in auto trigger: {str(e)}")
 
             # If column_mappings exist, update the database row
             if column_mappings and row_id:
@@ -1451,14 +1454,14 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
 
                 query = f"UPDATE {actual_db_table} SET {set_clause} WHERE id = %s"
 
-                print(f"✅ Executing UPDATE Query:")
-                print(f"   Query: {query}")
-                print(f"   Values: {values}")
+                logger.info(f"✅ Executing UPDATE Query:")
+                logger.info(f"   Query: {query}")
+                logger.info(f"   Values: {values}")
 
                 with connections[db_alias].cursor() as cursor:
                     cursor.execute(query, values)
                     rows_affected = cursor.rowcount
-                    print(f"   Rows Affected: {rows_affected}\n")
+                    logger.info(f"   Rows Affected: {rows_affected}\n")
 
                 # Commit and close the connection to ensure data is visible
                 connections[db_alias].commit()
@@ -1473,14 +1476,14 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                 # Use IntegrationService to add auto_timestamp and auto_func columns
                 from apps.metadata.services import IntegrationService
 
-                print(f"🔍 DEBUG - Frontend columnMappings received:")
-                print(f"   {column_mappings}")
+                logger.info(f"🔍 DEBUG - Frontend columnMappings received:")
+                logger.info(f"   {column_mappings}")
 
                 service = IntegrationService(table_name, db_alias)
                 merged_data = service.merge_data(column_mappings, row_id=None)
 
-                print(f"🔍 DEBUG - After IntegrationService.merge_data():")
-                print(f"   {merged_data}")
+                logger.info(f"🔍 DEBUG - After IntegrationService.merge_data():")
+                logger.info(f"   {merged_data}")
 
                 columns = ', '.join(merged_data.keys())
                 placeholders = ', '.join(['%s'] * len(merged_data))
@@ -1488,14 +1491,14 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
 
                 query = f"INSERT INTO {actual_db_table} ({columns}) VALUES ({placeholders})"
 
-                print(f"✅ Executing INSERT Query:")
-                print(f"   Query: {query}")
-                print(f"   Values: {values}")
+                logger.info(f"✅ Executing INSERT Query:")
+                logger.info(f"   Query: {query}")
+                logger.info(f"   Values: {values}")
 
                 with connections[db_alias].cursor() as cursor:
                     cursor.execute(query, values)
                     new_id = cursor.lastrowid
-                    print(f"   New Row ID: {new_id}\n")
+                    logger.info(f"   New Row ID: {new_id}\n")
 
                 # Commit and close the connection to ensure data is visible
                 connections[db_alias].commit()
@@ -1696,8 +1699,8 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
 
         except Exception as e:
             import traceback
-            print(f"❌ Dialog table data error: {str(e)}")
-            print(traceback.format_exc())
+            logger.error(f"❌ Dialog table data error: {str(e)}")
+            logger.info(traceback.format_exc())
             return Response(
                 {'error': str(e)},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -1727,13 +1730,13 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
 
             insert_sql = f"INSERT INTO {table_name} ({columns_str}) VALUES ({placeholders})"
 
-            print(f"💾 Saving to {table_name}: {data}")
+            logger.info(f"💾 Saving to {table_name}: {data}")
 
             with connections['default'].cursor() as cursor:
                 cursor.execute(insert_sql, values)
                 row_id = cursor.lastrowid
 
-            print(f"✅ Saved row {row_id} to {table_name}")
+            logger.info(f"✅ Saved row {row_id} to {table_name}")
 
             return Response({
                 'success': True,
@@ -1743,8 +1746,8 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
 
         except Exception as e:
             import traceback
-            print(f"❌ Save dialog table data error: {str(e)}")
-            print(traceback.format_exc())
+            logger.error(f"❌ Save dialog table data error: {str(e)}")
+            logger.info(traceback.format_exc())
             return Response(
                 {'error': str(e)},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -1757,10 +1760,10 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
         The signal will automatically create the database column.
         Returns updated fields list with column_mapping added.
         """
-        print(f"\n🔍 _process_new_columns called: table_id={table_id}, dialog={dialog_instance}, fields={len(fields) if fields else 'None'}")
+        logger.info(f"\n🔍 _process_new_columns called: table_id={table_id}, dialog={dialog_instance}, fields={len(fields) if fields else 'None'}")
 
         if not fields:
-            print(f"⚠️  Returning early: no fields")
+            logger.warning(f"⚠️  Returning early: no fields")
             return fields
 
         # Determine target table for dialog columns
@@ -1772,7 +1775,7 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
             parent_table = TableMetadata.objects.get(id=table_id) if table_id else None
             dialog_table_name = f"{dialog_instance.dialog_name.lower().replace(' ', '_')}_data"
 
-            print(f"  📋 Dialog detected with new columns, creating physical table: {dialog_table_name}")
+            logger.info(f"  📋 Dialog detected with new columns, creating physical table: {dialog_table_name}")
 
             # Create physical table with FK to parent (NO TableMetadata)
             from django.db import connections
@@ -1794,13 +1797,13 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
                     )
                     """
                     cursor.execute(create_table_sql)
-                    print(f"  ✅ Created physical table: {dialog_table_name}")
+                    logger.info(f"  ✅ Created physical table: {dialog_table_name}")
 
                     # Add FK if parent table exists
                     if parent_table:
-                        print(f"  ℹ️  Parent table: {parent_table.table_name} (FK via parent_id)")
+                        logger.info(f"  ℹ️  Parent table: {parent_table.table_name} (FK via parent_id)")
                 else:
-                    print(f"  ℹ️  Physical table already exists: {dialog_table_name}")
+                    logger.info(f"  ℹ️  Physical table already exists: {dialog_table_name}")
 
             # Update dialog's own_table_name
             dialog_instance.own_table_name = dialog_table_name
@@ -1812,7 +1815,7 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
             # Use specified table
             target_table = TableMetadata.objects.get(id=table_id)
         else:
-            print(f"⚠️  No target table specified")
+            logger.warning(f"⚠️  No target table specified")
             return fields
 
         updated_fields = []
@@ -1820,23 +1823,23 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
         for idx, field in enumerate(fields):
             field_source = field.get('field_source')
             field_name = field.get('name')
-            print(f"  📋 Field {idx + 1}/{len(fields)}: name={field_name}, field_source={field_source}")
+            logger.info(f"  📋 Field {idx + 1}/{len(fields)}: name={field_name}, field_source={field_source}")
 
             if field_source == 'new_column':
-                print(f"    ✅ Processing as new_column")
+                logger.info(f"    ✅ Processing as new_column")
                 # Get new column definition
                 col_def = field.get('new_column_definition', {})
-                print(f"    📝 new_column_definition: {col_def}")
+                logger.info(f"    📝 new_column_definition: {col_def}")
 
                 if col_def:
-                    print(f"    ✅ Has col_def, proceeding...")
+                    logger.info(f"    ✅ Has col_def, proceeding...")
                     try:
                         column_name = col_def.get('column_name')
 
                         if target_table:
-                            print(f"    🔍 Looking for column: {column_name} in table: {target_table.table_name}")
+                            logger.info(f"    🔍 Looking for column: {column_name} in table: {target_table.table_name}")
                         else:
-                            print(f"    🔍 Looking for dialog column: {column_name} (table=null)")
+                            logger.info(f"    🔍 Looking for dialog column: {column_name} (table=null)")
 
                         # Check if column already exists
                         if target_table:
@@ -1854,10 +1857,10 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
 
                         if existing_column:
                             # Column already exists, just add column_mapping
-                            print(f"    ℹ️  Column {column_name} already exists (id={existing_column.id}), using existing column")
+                            logger.info(f"    ℹ️  Column {column_name} already exists (id={existing_column.id}), using existing column")
                             new_column = existing_column
                         else:
-                            print(f"    🆕 Column doesn't exist, creating new...")
+                            logger.info(f"    🆕 Column doesn't exist, creating new...")
                             # Map input_type to data_type if needed
                             data_type_map = {
                                 'text': 'string',
@@ -1875,11 +1878,11 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
                             data_type = data_type_map.get(input_type, 'string')
 
                             # Create ColumnMetadata (signal will create DB column)
-                            print(f"    📦 Creating ColumnMetadata with:")
-                            print(f"       - column_name: {column_name}")
-                            print(f"       - display_name: {col_def.get('display_name')}")
-                            print(f"       - data_type: {data_type}")
-                            print(f"       - input_type: {input_type}")
+                            logger.info(f"    📦 Creating ColumnMetadata with:")
+                            logger.info(f"       - column_name: {column_name}")
+                            logger.info(f"       - display_name: {col_def.get('display_name')}")
+                            logger.info(f"       - data_type: {data_type}")
+                            logger.info(f"       - input_type: {input_type}")
 
                             # Get order number
                             if target_table:
@@ -1941,17 +1944,17 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
                                     try:
                                         alter_sql = f"ALTER TABLE {dialog_instance.own_table_name} ADD COLUMN {column_name} {sql_type}"
                                         cursor.execute(alter_sql)
-                                        print(f"    ✅ Added column {column_name} to {dialog_instance.own_table_name}")
+                                        logger.info(f"    ✅ Added column {column_name} to {dialog_instance.own_table_name}")
                                     except Exception as e:
-                                        print(f"    ⚠️ Column might already exist: {e}")
+                                        logger.warning(f"    ⚠️ Column might already exist: {e}")
 
                             if target_table:
-                                print(f"    ✅ Created new column: {new_column.column_name} (id={new_column.id}) for table {target_table.table_name}")
+                                logger.info(f"    ✅ Created new column: {new_column.column_name} (id={new_column.id}) for table {target_table.table_name}")
                             else:
-                                print(f"    ✅ Created new dialog column: {new_column.column_name} (id={new_column.id}, table=null)")
+                                logger.info(f"    ✅ Created new dialog column: {new_column.column_name} (id={new_column.id}, table=null)")
 
                         # Update field with column_mapping (for both new and existing columns)
-                        print(f"    📌 Adding column_mapping to field")
+                        logger.info(f"    📌 Adding column_mapping to field")
                         field['column_mapping'] = {
                             'column_id': new_column.id,
                             'column_name': new_column.column_name,
@@ -1959,16 +1962,16 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
                             'is_dialog_table': is_dialog_table
                         }
                         field['ui_id'] = new_column.ui_id
-                        print(f"    ✅ Field updated with column_mapping: {field['column_mapping']}")
+                        logger.info(f"    ✅ Field updated with column_mapping: {field['column_mapping']}")
 
                     except TableMetadata.DoesNotExist:
-                        print(f"    ❌ Table not found")
+                        logger.error(f"    ❌ Table not found")
                     except Exception as e:
-                        print(f"    ❌ Error creating column: {str(e)}")
+                        logger.error(f"    ❌ Error creating column: {str(e)}")
                         import traceback
                         traceback.print_exc()
                 else:
-                    print(f"    ⚠️  No col_def found for new_column field!")
+                    logger.warning(f"    ⚠️  No col_def found for new_column field!")
 
             updated_fields.append(field)
 
@@ -2003,15 +2006,15 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
 
     def update(self, request, *args, **kwargs):
         """Override update to process new columns"""
-        print(f"\n🔄 DialogMetadataViewSet.update() called")
-        print(f"   Request data keys: {list(request.data.keys())}")
+        logger.info(f"\n🔄 DialogMetadataViewSet.update() called")
+        logger.info(f"   Request data keys: {list(request.data.keys())}")
 
         partial = kwargs.pop('partial', False)
         instance = self.get_object()
         data = request.data.copy()
 
-        print(f"   📊 Dialog ID: {instance.id}")
-        print(f"   📊 Dialog Name: {instance.dialog_name}")
+        logger.info(f"   📊 Dialog ID: {instance.id}")
+        logger.info(f"   📊 Dialog Name: {instance.dialog_name}")
 
         # Update dialog first
         serializer = self.get_serializer(instance, data=data, partial=partial)
@@ -2022,8 +2025,8 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
         fields = data.get('fields', [])
         table_id = data.get('table')
 
-        print(f"   📊 Table ID: {table_id}")
-        print(f"   📊 Fields count: {len(fields) if fields else 0}")
+        logger.info(f"   📊 Table ID: {table_id}")
+        logger.info(f"   📊 Fields count: {len(fields) if fields else 0}")
 
         if fields:
             # Only process fields that don't have column_mapping yet (new columns)
@@ -2033,7 +2036,7 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
             ]
 
             if new_fields_to_process:
-                print(f"   🔄 Processing {len(new_fields_to_process)} NEW columns...")
+                logger.info(f"   🔄 Processing {len(new_fields_to_process)} NEW columns...")
                 updated_new_fields = self._process_new_columns(new_fields_to_process, table_id, instance)
 
                 # Merge back with existing fields
@@ -2049,13 +2052,13 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
                 # Update dialog with new fields data
                 instance.fields = updated_fields
                 instance.save(update_fields=['fields'])
-                print(f"   ✅ Processed {len(new_fields_to_process)} new columns")
+                logger.info(f"   ✅ Processed {len(new_fields_to_process)} new columns")
             else:
-                print(f"   ℹ️  No new columns to process (all have column_mapping)")
+                logger.info(f"   ℹ️  No new columns to process (all have column_mapping)")
         else:
-            print(f"   ⚠️  No fields to process")
+            logger.warning(f"   ⚠️  No fields to process")
 
-        print(f"   ✅ Dialog updated successfully\n")
+        logger.info(f"   ✅ Dialog updated successfully\n")
 
         # Refresh instance to get latest data
         instance.refresh_from_db()

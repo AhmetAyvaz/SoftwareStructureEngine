@@ -30,7 +30,7 @@ def generate_table_integration_id(sender, instance, **kwargs):
             base_id = f"{base_id}_{uuid.uuid4().hex[:6]}"
 
         instance.integration_id = base_id
-        print(f"✓ Generated table integration_id: {instance.integration_id}")
+        logger.info(f"Generated table integration_id: {instance.integration_id}")
 
 
 @receiver(pre_save, sender=DialogMetadata)
@@ -49,7 +49,7 @@ def generate_dialog_integration_id(sender, instance, **kwargs):
             base_id = f"{base_id}_{uuid.uuid4().hex[:6]}"
 
         instance.integration_id = base_id
-        print(f"✓ Generated dialog integration_id: {instance.integration_id}")
+        logger.info(f"Generated dialog integration_id: {instance.integration_id}")
 
 
 @receiver(pre_save, sender=ColumnMetadata)
@@ -72,7 +72,7 @@ def generate_column_ids(sender, instance, **kwargs):
             base_ui_id = f"{base_ui_id}_{uuid.uuid4().hex[:6]}"
 
         instance.ui_id = base_ui_id
-        print(f"✓ Generated ui_id: {instance.ui_id}")
+        logger.info(f"Generated ui_id: {instance.ui_id}")
 
     # Generate integration_id if not manual and not set
     if instance.data_source != 'manual' and not instance.integration_id:
@@ -87,7 +87,7 @@ def generate_column_ids(sender, instance, **kwargs):
             base_id = f"{base_id}_{uuid.uuid4().hex[:8]}"
 
         instance.integration_id = base_id
-        print(f"✓ Generated integration_id: {instance.integration_id}")
+        logger.info(f"Generated integration_id: {instance.integration_id}")
 
 
 @receiver(pre_save, sender=ButtonMetadata)
@@ -111,7 +111,7 @@ def generate_button_ids(sender, instance, **kwargs):
             base_ui_id = f"{base_ui_id}_{uuid.uuid4().hex[:6]}"
 
         instance.ui_id = base_ui_id
-        print(f"✓ Generated button ui_id: {instance.ui_id}")
+        logger.info(f"Generated button ui_id: {instance.ui_id}")
 
     # Generate integration_id if not set
     if not instance.integration_id:
@@ -125,7 +125,7 @@ def generate_button_ids(sender, instance, **kwargs):
             base_integration_id = f"{base_integration_id}_{uuid.uuid4().hex[:6]}"
 
         instance.integration_id = base_integration_id
-        print(f"✓ Generated button integration_id: {instance.integration_id}")
+        logger.info(f"Generated button integration_id: {instance.integration_id}")
 
 
 @receiver(post_save, sender=ColumnMetadata)
@@ -163,7 +163,7 @@ def auto_sync_column(sender, instance, created, **kwargs):
                     break
 
             if not dialog or not dialog.own_table_name:
-                print(f"⚠️  Dialog column {instance.column_name} has no associated dialog table, skipping auto-sync")
+                logger.warning(f"Dialog column {instance.column_name} has no associated dialog table, skipping auto-sync")
                 return
 
             table_name = dialog.own_table_name
@@ -188,7 +188,7 @@ def auto_sync_column(sender, instance, created, **kwargs):
 
         # Column already exists, skip
         if column_name in existing_cols:
-            print(f"✓ Column {column_name} already exists in {table_name}")
+            logger.info(f"Column {column_name} already exists in {table_name}")
             return
 
         # Map data types
@@ -220,10 +220,10 @@ def auto_sync_column(sender, instance, created, **kwargs):
         with connections[db_alias].cursor() as cursor:
             cursor.execute(sql)
 
-        print(f"✓ Auto-synced: {table_name}.{column_name} ({sql_type})")
+        logger.info(f"Auto-synced: {table_name}.{column_name} ({sql_type})")
 
     except Exception as e:
-        print(f"✗ Auto-sync failed for {instance.column_name}: {e}")
+        logger.error(f"Auto-sync failed for {instance.column_name}: {e}")
         # Don't raise exception - let the metadata be created anyway
         # User can manually run sync_columns if needed
 
@@ -239,11 +239,11 @@ def create_dialog_buttons(sender, instance, created, **kwargs):
         return
 
     try:
-        print(f"\n🔘 Creating dialog buttons for: {instance.dialog_name}")
+        logger.info(f"Creating dialog buttons for: {instance.dialog_name}")
 
         # Get the table this dialog belongs to
         if not instance.table:
-            print(f"⚠️  Dialog {instance.dialog_name} has no table, skipping button creation")
+            logger.warning(f"Dialog {instance.dialog_name} has no table, skipping button creation")
             return
 
         # Create Save button
@@ -263,9 +263,9 @@ def create_dialog_buttons(sender, instance, created, **kwargs):
             }
         )
         if save_created:
-            print(f"   ✅ Created Save button: {save_button.button_name}")
+            logger.info(f"Created Save button: {save_button.button_name}")
         else:
-            print(f"   ℹ️  Save button already exists: {save_button.button_name}")
+            logger.info(f"Save button already exists: {save_button.button_name}")
 
         # Create Cancel button
         cancel_button, cancel_created = ButtonMetadata.objects.get_or_create(
@@ -284,12 +284,12 @@ def create_dialog_buttons(sender, instance, created, **kwargs):
             }
         )
         if cancel_created:
-            print(f"   ✅ Created Cancel button: {cancel_button.button_name}")
+            logger.info(f"Created Cancel button: {cancel_button.button_name}")
         else:
-            print(f"   ℹ️  Cancel button already exists: {cancel_button.button_name}")
+            logger.info(f"Cancel button already exists: {cancel_button.button_name}")
 
     except Exception as e:
-        print(f"✗ Failed to create dialog buttons for {instance.dialog_name}: {e}")
+        logger.error(f"Failed to create dialog buttons for {instance.dialog_name}: {e}")
         # Don't raise - let dialog be created anyway
 
 
