@@ -1,0 +1,19 @@
+[
+{
+  "model": "auth.user",
+  "fields": {
+    "password": "pbkdf2_sha256$720000$WuR1Z1XUiiE9gXWAaDRodm$Mk6/H5Mwmj3SqCzSE4vukXVBI4e8WrnOOx6P0AmEBLo=",
+    "last_login": null,
+    "is_superuser": true,
+    "username": "superadmin",
+    "first_name": "",
+    "last_name": "",
+    "email": "admin@example.com",
+    "is_staff": true,
+    "is_active": true,
+    "date_joined": "2026-01-14T10:52:31.630Z",
+    "groups": [],
+    "user_permissions": []
+  }
+}
+]

@@ -471,6 +471,7 @@ export interface RoleExtended {
   can_manage_reports: boolean;
   can_manage_matchings: boolean;
   can_export_data: boolean;
+  show_module_categories: boolean;  // Sidebar display mode
   created_at?: string;
   updated_at?: string;
 }
@@ -498,5 +499,6 @@ export interface User {
   is_active: boolean;
   date_joined: string;
   groups?: Role[];
+  role?: Role;  // Primary role (first group) for sidebar settings
   permissions?: UserPermissions;
 }

@@ -21,7 +21,7 @@ from .models import (
     ActionMapping, CalculationRule, ConditionalRule, ActionLog, ErrorLog, Integration, AppCustomization,
     FieldMetadata, SharedTableGroup, ColumnOverride, ReportMetadata, ReportJoin, ReportParameter,
     DialogRecordMatch, TableMatchingConfig, TableMatchingRule, TableMatchingLog,
-    PopupMetadata, PopupHistory
+    PopupMetadata, PopupHistory, PDFTemplate
 )
 from .serializers import (
     TableMetadataSerializer,
@@ -52,7 +52,8 @@ from .serializers import (
     TableMatchingLogSerializer,
     PopupMetadataSerializer,
     PopupMetadataListSerializer,
-    PopupHistorySerializer
+    PopupHistorySerializer,
+    PDFTemplateSerializer
 )
 from .services import IntegrationService
 from .reactive_engine import ReactiveEngine
@@ -1281,11 +1282,15 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
         POST /api/metadata/tables/{table_name}/export_pdf/
         """
         from .export import export_table_to_pdf
+        import logging
+        logger = logging.getLogger(__name__)
 
         try:
             filters = request.data.get('filters', {})
-            return export_table_to_pdf(table_name, filters, request.user)
+            user = getattr(request, 'user', None)
+            return export_table_to_pdf(table_name, filters, user)
         except Exception as e:
+            logger.error(f'PDF export error for table {table_name}: {str(e)}', exc_info=True)
             return Response(
                 {'error': str(e)},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -1298,11 +1303,15 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
         POST /api/metadata/tables/{table_name}/export_excel/
         """
         from .export import export_table_to_excel
+        import logging
+        logger = logging.getLogger(__name__)
 
         try:
             filters = request.data.get('filters', {})
-            return export_table_to_excel(table_name, filters, request.user)
+            user = getattr(request, 'user', None)
+            return export_table_to_excel(table_name, filters, user)
         except Exception as e:
+            logger.error(f'Excel export error for table {table_name}: {str(e)}', exc_info=True)
             return Response(
                 {'error': str(e)},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -1326,8 +1335,16 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
         }
         """
         try:
+            from django.db.models import Q
+
             table_meta = TableMetadata.objects.get(table_name=table_name)
-            button = ButtonMetadata.objects.get(table=table_meta, button_name=button_name)
+
+            # Try to find button by table OR data_table (for dialog buttons where table=NULL)
+            try:
+                button = ButtonMetadata.objects.get(table=table_meta, button_name=button_name)
+            except ButtonMetadata.DoesNotExist:
+                # For dialog buttons, table=NULL so search by data_table
+                button = ButtonMetadata.objects.get(data_table=table_meta, button_name=button_name)
 
             # Determine actual DB table and database alias
             # Priority: 1) button.data_table (physical table for child tables)
@@ -1371,6 +1388,22 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
             print(f"   Column Mappings: {column_mappings}")
             print(f"   Database: {db_alias}\n")
 
+            # Initialize column_mappings if not exists
+            if not column_mappings:
+                column_mappings = {}
+
+            # Check for change_status action
+            if 'change_status' in button.button_action_types and button.status_target_column and button.target_status:
+                from datetime import datetime
+
+                print(f"\n🔍 CHANGE STATUS ACTION:")
+                print(f"   Status Column: {button.status_target_column}")
+                print(f"   Target Status: {button.target_status}")
+
+                # Add status to column_mappings
+                column_mappings[button.status_target_column] = button.target_status
+                print(f"   ✅ STATUS SET: {button.status_target_column} = {button.target_status}\n")
+
             # Check for button-triggered auto_timestamp columns (UPDATE operations)
             if row_id:  # This is an UPDATE operation on an existing record
                 from datetime import datetime
@@ -1393,9 +1426,6 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                     format_str = col.timestamp_format or '%d/%m/%Y %H:%M:%S'
                     current_time = datetime.now().strftime(format_str)
 
-                    # Add to column_mappings if not already present
-                    if not column_mappings:
-                        column_mappings = {}
                     column_mappings[col.column_name] = current_time
                     print(f"   ✅ BUTTON-TRIGGERED TIMESTAMP: {col.column_name} = {current_time}")
 
@@ -1434,8 +1464,6 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                     current_time = datetime.now().strftime(format_str)
 
                     # Add to column_mappings
-                    if not column_mappings:
-                        column_mappings = {}
                     column_mappings[button.auto_trigger_column] = current_time
                     print(f"   ✅ AUTO TRIGGER: {button.auto_trigger_column} = {current_time}\n")
 
@@ -1471,6 +1499,37 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                 connections[db_alias].commit()
                 connections[db_alias].close()
 
+                # AFTER column mappings, check if there's also a custom function to execute
+                # This enables multi-action support (e.g., save + change status)
+                if button.function_name and 'default' in button.button_action_types:
+                    print(f"🔧 MULTI-ACTION: Executing custom function after column mappings")
+                    print(f"   Function: {button.function_name}")
+
+                    # Try to call custom function
+                    try:
+                        import ozelbutonolustur
+                        if hasattr(ozelbutonolustur, button.function_name):
+                            func = getattr(ozelbutonolustur, button.function_name)
+                            request_data = {
+                                'user': request.user,
+                                'params': form_data
+                            }
+                            result = func(row_id, request_data, db_alias)
+                            print(f"   ✅ Custom function result: {result}")
+
+                            # Return combined result
+                            return Response({
+                                'success': True,
+                                'message': f'{rows_affected} satır güncellendi. {result.get("message", "")}',
+                                'custom_result': result
+                            })
+                        else:
+                            print(f"   ⚠️ Custom function '{button.function_name}' not found in ozelbutonolustur.py")
+                    except Exception as e:
+                        print(f"   ❌ Error calling custom function: {str(e)}")
+                        import traceback
+                        traceback.print_exc()
+
                 return Response({
                     'success': True,
                     'message': f'İşlem başarılı - {rows_affected} satır güncellendi'
@@ -1493,7 +1552,8 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                 placeholders = ', '.join(['%s'] * len(merged_data))
                 values = list(merged_data.values())
 
-                query = f"INSERT INTO {actual_db_table} ({columns}) VALUES ({placeholders})"
+                # Use RETURNING id for PostgreSQL compatibility
+                query = f"INSERT INTO {actual_db_table} ({columns}) VALUES ({placeholders}) RETURNING id"
 
                 print(f"✅ Executing INSERT Query:")
                 print(f"   Query: {query}")
@@ -1501,12 +1561,48 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
 
                 with connections[db_alias].cursor() as cursor:
                     cursor.execute(query, values)
-                    new_id = cursor.lastrowid
+                    # Fetch the returned ID for PostgreSQL
+                    result = cursor.fetchone()
+                    new_id = result[0] if result else None
                     print(f"   New Row ID: {new_id}\n")
 
                 # Commit and close the connection to ensure data is visible
                 connections[db_alias].commit()
                 connections[db_alias].close()
+
+                # AFTER creating record, check if there's also a custom function to execute
+                # This enables multi-action support (e.g., save + change status)
+                if button.function_name and 'default' in button.button_action_types:
+                    print(f"🔧 MULTI-ACTION: Executing custom function after INSERT")
+                    print(f"   Function: {button.function_name}")
+                    print(f"   New Row ID: {new_id}")
+
+                    # Try to call custom function
+                    try:
+                        import ozelbutonolustur
+                        if hasattr(ozelbutonolustur, button.function_name):
+                            func = getattr(ozelbutonolustur, button.function_name)
+                            request_data = {
+                                'user': request.user,
+                                'params': form_data
+                            }
+                            result = func(new_id, request_data, db_alias)
+                            print(f"   ✅ Custom function result: {result}")
+
+                            # Return combined result
+                            return Response({
+                                'success': True,
+                                'message': f'Yeni kayıt oluşturuldu. {result.get("message", "")}',
+                                'id': new_id,
+                                'row_id': new_id,
+                                'custom_result': result
+                            })
+                        else:
+                            print(f"   ⚠️ Custom function '{button.function_name}' not found in ozelbutonolustur.py")
+                    except Exception as e:
+                        print(f"   ❌ Error calling custom function: {str(e)}")
+                        import traceback
+                        traceback.print_exc()
 
                 return Response({
                     'success': True,
@@ -1654,6 +1750,27 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
 
         return queryset
 
+    def destroy(self, request, *args, **kwargs):
+        """
+        Override destroy to also delete buttons that reference this dialog via dialog_id (CharField).
+        Buttons with related_dialog (ForeignKey) will be deleted automatically via CASCADE.
+        """
+        from apps.metadata.models import ButtonMetadata
+
+        instance = self.get_object()
+
+        # Find and delete buttons that reference this dialog via dialog_id (CharField)
+        # This covers buttons that open this dialog (opens_dialog=True)
+        buttons_with_dialog_id = ButtonMetadata.objects.filter(dialog_id=instance.dialog_name)
+        buttons_count = buttons_with_dialog_id.count()
+
+        if buttons_count > 0:
+            print(f"🗑️ Deleting {buttons_count} button(s) that reference dialog '{instance.dialog_name}' via dialog_id")
+            buttons_with_dialog_id.delete()
+
+        # Now delete the dialog itself (this will CASCADE delete buttons with related_dialog FK)
+        return super().destroy(request, *args, **kwargs)
+
     @action(detail=False, methods=['get', 'post'], url_path='dialog-table-data')
     def dialog_table_data(self, request):
         """
@@ -1786,18 +1903,18 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
             db_alias = parent_table.database_alias if parent_table else 'default'
 
             with connections[db_alias].cursor() as cursor:
-                # Check if table exists
-                cursor.execute(f"SELECT name FROM sqlite_master WHERE type='table' AND name='{dialog_table_name}'")
+                # Check if table exists (PostgreSQL compatible)
+                cursor.execute(f"SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = '{dialog_table_name}'")
                 table_exists = cursor.fetchone()
 
                 if not table_exists:
                     # Create table with id and parent_id (FK to parent table)
                     create_table_sql = f"""
                     CREATE TABLE {dialog_table_name} (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        id SERIAL PRIMARY KEY,
                         parent_id INTEGER,
-                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
                     )
                     """
                     cursor.execute(create_table_sql)
@@ -1982,7 +2099,9 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
         return updated_fields
 
     def create(self, request, *args, **kwargs):
-        """Override create to process new columns"""
+        """Override create to process new columns and auto-create dialog buttons"""
+        from apps.metadata.models import ButtonMetadata
+
         data = request.data.copy()
 
         # Auto-generate integration_id if not provided
@@ -2004,6 +2123,92 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
             # Update dialog with new fields data
             dialog_instance.fields = updated_fields
             dialog_instance.save(update_fields=['fields'])
+
+        # Auto-create Save and Delete buttons if this is a FORM dialog
+        # FORM Dialog = has fields or dialog_fields, TABLO Dialog = only has linked_table without fields
+
+        # Check for fields in both 'fields' (from request) and 'dialog_fields' (from model)
+        has_fields = False
+        if fields:
+            has_fields = True
+            print(f"📝 Dialog has 'fields' from request: {len(fields)} fields")
+        elif hasattr(dialog_instance, 'dialog_fields') and dialog_instance.dialog_fields.exists():
+            has_fields = True
+            print(f"📝 Dialog has 'dialog_fields' from model: {dialog_instance.dialog_fields.count()} fields")
+
+        # Get linked table - could be from linked_table or table field
+        parent_table = dialog_instance.linked_table or dialog_instance.table
+
+        # AUTO-DETECT: If no linked_table but has dialog_fields, get table from first field
+        if not parent_table and has_fields and hasattr(dialog_instance, 'dialog_fields'):
+            first_field = dialog_instance.dialog_fields.first()
+            if first_field and hasattr(first_field, 'table') and first_field.table:
+                parent_table = first_field.table
+                print(f"🔍 Auto-detected parent table from first dialog_field: {parent_table.table_name} (ID: {parent_table.id})")
+                # ℹ️  IMPORTANT: Do NOT set linked_table on FORM dialogs!
+                # For FORM dialogs, linked_table should remain NULL (only buttons use data_table)
+                # For TABLE dialogs, linked_table should be set explicitly by user
+                print(f"   ℹ️  Form dialog - linked_table stays NULL (only buttons get data_table)")
+
+        if has_fields and parent_table:
+            print(f"🔧 Auto-creating dialog buttons for FORM dialog: {dialog_instance.dialog_name}")
+            print(f"   Data table: {parent_table.table_name} (ID: {parent_table.id})")
+            print(f"   ℹ️  Dialog buttons don't need positioning table (table=NULL)")
+
+            # Create "Kaydet" (Save) button
+            try:
+                save_button = ButtonMetadata.objects.create(
+                    table=None,                  # Dialog butonları konumlandırma tablosu gerektirmez
+                    data_table=parent_table,     # Veri işleme: Parent tablo
+                    button_name=f"save_{dialog_instance.dialog_name}",
+                    display_text="Kaydet",
+                    button_type="dialog_button",
+                    button_style="primary",  # Mavi
+                    icon="save",
+                    display_mode="icon_text",
+                    function_name="save_dialog_record",
+                    button_action_type="default",
+                    button_action_types=["default"],
+                    related_dialog=dialog_instance,
+                    action_type="save_record",
+                    icon_class="save",
+                    order=1
+                )
+                print(f"  ✅ Created Save button: {save_button.button_name} (ID: {save_button.id})")
+            except Exception as e:
+                print(f"  ❌ Failed to create Save button: {str(e)}")
+                import traceback
+                print(traceback.format_exc())
+
+            # Create "Sil" (Delete) button
+            try:
+                delete_button = ButtonMetadata.objects.create(
+                    table=None,                  # Dialog butonları konumlandırma tablosu gerektirmez
+                    data_table=parent_table,     # Veri işleme: Parent tablo
+                    button_name=f"delete_{dialog_instance.dialog_name}",
+                    display_text="Sil",
+                    button_type="dialog_button",
+                    button_style="danger",  # Kırmızı
+                    icon="trash-2",
+                    display_mode="icon_text",
+                    function_name="delete_dialog_record",
+                    button_action_type="default",
+                    button_action_types=["default"],
+                    related_dialog=dialog_instance,
+                    action_type="delete_record",
+                    icon_class="trash-2",
+                    order=2
+                )
+                print(f"  ✅ Created Delete button: {delete_button.button_name} (ID: {delete_button.id})")
+            except Exception as e:
+                print(f"  ❌ Failed to create Delete button: {str(e)}")
+                import traceback
+                print(traceback.format_exc())
+        else:
+            if parent_table and not has_fields:
+                print(f"ℹ️  TABLO dialog detected: {dialog_instance.dialog_name} - Skipping button creation")
+            elif not parent_table:
+                print(f"⚠️  No parent table (linked_table or table) found for dialog: {dialog_instance.dialog_name} - Cannot create buttons")
 
         headers = self.get_success_headers(serializer.data)
         return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
@@ -3104,8 +3309,16 @@ def create_shared_table(request):
         first_table = tables.first()
 
         with connections[database_alias].cursor() as cursor:
-            # Get the schema of the first table
-            cursor.execute(f"PRAGMA table_info({first_table.table_name})")
+            # Get the schema of the first table (PostgreSQL compatible)
+            cursor.execute(f"""
+                SELECT ordinal_position, column_name, data_type, 
+                       CASE WHEN is_nullable = 'NO' THEN 1 ELSE 0 END as not_null,
+                       column_default,
+                       CASE WHEN column_name = 'id' THEN 1 ELSE 0 END as pk
+                FROM information_schema.columns 
+                WHERE table_schema = 'public' AND table_name = '{first_table.table_name}'
+                ORDER BY ordinal_position
+            """)
             columns_info = cursor.fetchall()
 
             if not columns_info:
@@ -3119,9 +3332,11 @@ def create_shared_table(request):
                 col_def = f"{col_name} {col_type}"
 
                 if pk:
-                    col_def += " PRIMARY KEY"
+                    # For PostgreSQL, use SERIAL for auto-increment primary key
                     if 'INTEGER' in col_type.upper():
-                        col_def += " AUTOINCREMENT"
+                        col_def = f"{col_name} SERIAL PRIMARY KEY"
+                    else:
+                        col_def += " PRIMARY KEY"
                     has_primary_key = True
                 elif not_null:
                     col_def += " NOT NULL"
@@ -3149,9 +3364,13 @@ def create_shared_table(request):
             if not delete_existing_data:
                 for table in tables:
                     try:
-                        # Get column names from the table
-                        cursor.execute(f"PRAGMA table_info({table.table_name})")
-                        src_columns = [col[1] for col in cursor.fetchall()]
+                        # Get column names from the table (PostgreSQL compatible)
+                        cursor.execute(f"""
+                            SELECT column_name FROM information_schema.columns 
+                            WHERE table_schema = 'public' AND table_name = '{table.table_name}'
+                            ORDER BY ordinal_position
+                        """)
+                        src_columns = [col[0] for col in cursor.fetchall()]
 
                         # Copy data
                         columns_str = ', '.join(src_columns)
@@ -5251,10 +5470,10 @@ class PopupHistoryViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = PopupHistory.objects.all()
-        user = self.request.user
+        user = getattr(self.request, 'user', None)
 
         # Filter by user if authenticated
-        if user.is_authenticated:
+        if user and user.is_authenticated:
             user_id = self.request.query_params.get('user_id')
             if user_id:
                 queryset = queryset.filter(user_id=user_id)
@@ -5274,8 +5493,8 @@ class PopupHistoryViewSet(viewsets.ModelViewSet):
         Get notification history for the current user.
         Used for the notification bell icon.
         """
-        user = request.user
-        if not user.is_authenticated:
+        user = getattr(request, 'user', None)
+        if not user or not user.is_authenticated:
             return Response({'notifications': [], 'unread_count': 0})
 
         history = PopupHistory.objects.filter(user=user).order_by('-shown_at')[:50]
@@ -5472,3 +5691,71 @@ class TriggerLogViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
         return Response(stats)
+
+
+class PDFTemplateViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for PDF Template management
+    """
+    queryset = PDFTemplate.objects.all()
+    serializer_class = PDFTemplateSerializer
+    permission_classes = [AllowAny]
+    
+    def perform_create(self, serializer):
+        # Set created_by to current user
+        serializer.save(created_by=self.request.user if self.request.user.is_authenticated else None)
+    
+    @action(detail=True, methods=['post'])
+    def set_default(self, request, pk=None):
+        """Set this template as default for its type"""
+        template = self.get_object()
+        
+        # Unset all other defaults for this type
+        PDFTemplate.objects.filter(
+            template_type=template.template_type,
+            is_default=True
+        ).exclude(id=template.id).update(is_default=False)
+        
+        # Set this as default
+        template.is_default = True
+        template.save()
+        
+        return Response({
+            'status': 'success',
+            'message': f'{template.name} varsayılan template olarak ayarlandı'
+        })
+    
+    @action(detail=True, methods=['get'])
+    def preview(self, request, pk=None):
+        """
+        Generate a preview PDF using this template
+        Returns a sample PDF with dummy data
+        """
+        template = self.get_object()
+        
+        # Import here to avoid circular imports
+        from .export import generate_preview_pdf
+        
+        try:
+            response = generate_preview_pdf(template)
+            return response
+        except Exception as e:
+            return Response({
+                'status': 'error',
+                'message': f'Önizleme oluşturulamadı: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    @action(detail=False, methods=['get'])
+    def get_default(self, request):
+        """Get default template for a specific type"""
+        template_type = request.query_params.get('type', 'table_pdf')
+        
+        try:
+            template = PDFTemplate.objects.get(template_type=template_type, is_default=True)
+            serializer = self.get_serializer(template)
+            return Response(serializer.data)
+        except PDFTemplate.DoesNotExist:
+            return Response({
+                'status': 'error',
+                'message': 'Varsayılan template bulunamadı'
+            }, status=status.HTTP_404_NOT_FOUND)

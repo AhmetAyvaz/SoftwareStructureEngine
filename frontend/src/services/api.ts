@@ -182,24 +182,52 @@ class ApiClient {
     tableName: string,
     filters?: Record<string, any>
   ): Promise<Blob> {
-    const response = await this.client.post(
-      `/metadata/tables/${tableName}/export_pdf/`,
-      { filters },
-      { responseType: 'blob' }
-    );
-    return response.data;
+    try {
+      const response = await this.client.post(
+        `/metadata/tables/${tableName}/export_pdf/`,
+        { filters },
+        { responseType: 'blob' }
+      );
+      return response.data;
+    } catch (error: any) {
+      // If error response is a blob, convert it to JSON to get the error message
+      if (error.response?.data instanceof Blob) {
+        const text = await error.response.data.text();
+        try {
+          const errorData = JSON.parse(text);
+          throw new Error(errorData.error || 'PDF dışa aktarma başarısız');
+        } catch {
+          throw new Error('PDF dışa aktarma başarısız');
+        }
+      }
+      throw error;
+    }
   }
 
   async exportTableToExcel(
     tableName: string,
     filters?: Record<string, any>
   ): Promise<Blob> {
-    const response = await this.client.post(
-      `/metadata/tables/${tableName}/export_excel/`,
-      { filters },
-      { responseType: 'blob' }
-    );
-    return response.data;
+    try {
+      const response = await this.client.post(
+        `/metadata/tables/${tableName}/export_excel/`,
+        { filters },
+        { responseType: 'blob' }
+      );
+      return response.data;
+    } catch (error: any) {
+      // If error response is a blob, convert it to JSON to get the error message
+      if (error.response?.data instanceof Blob) {
+        const text = await error.response.data.text();
+        try {
+          const errorData = JSON.parse(text);
+          throw new Error(errorData.error || 'Excel dışa aktarma başarısız');
+        } catch {
+          throw new Error('Excel dışa aktarma başarısız');
+        }
+      }
+      throw error;
+    }
   }
 
   // Authentication API

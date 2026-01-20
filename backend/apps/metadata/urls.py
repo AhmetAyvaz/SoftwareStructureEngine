@@ -14,6 +14,7 @@ from .views import (
     TableMatchingConfigViewSet, TableMatchingRuleViewSet, TableMatchingLogViewSet,
     PopupMetadataViewSet, PopupHistoryViewSet,
     TriggerConfigViewSet, TriggerLogViewSet,
+    PDFTemplateViewSet,
     webhook_receiver, analyze_table_compatibility, create_shared_table, row_metadata_view, upload_pdf, browse_folders
 )
 
@@ -65,6 +66,9 @@ router.register(r'popup-history', PopupHistoryViewSet, basename='popup-history')
 # Trigger System
 router.register(r'triggers', TriggerConfigViewSet, basename='trigger')
 router.register(r'trigger-logs', TriggerLogViewSet, basename='trigger-log')
+
+# PDF Template System
+router.register(r'pdf-templates', PDFTemplateViewSet, basename='pdf-template')
 
 # Reactive System Endpoints
 router.register(r'action-mappings', ActionMappingViewSet, basename='action-mapping')

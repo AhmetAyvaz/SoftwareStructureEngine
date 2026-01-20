@@ -8,6 +8,7 @@ import { X, Bell } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import apiClient from '@/services/api';
 import type { PopupMetadata, PopupTriggerResponse } from '@/types';
+import { useAuth } from './AuthContext';
 
 interface ActivePopup {
   id: number;
@@ -43,13 +44,16 @@ export function PopupProvider({ children }: PopupProviderProps) {
   const [activePopups, setActivePopups] = useState<ActivePopup[]>([]);
   const [shownHistoryIds, setShownHistoryIds] = useState<Set<number>>(new Set());
   const queryClient = useQueryClient();
+  const { isAuthenticated } = useAuth();
 
   // Poll for new popup notifications created by backend triggers
+  // Only fetch when user is authenticated
   const { data: notifications, error: notificationsError } = useQuery({
     queryKey: ['my-notifications'],
     queryFn: () => apiClient.getMyNotifications(),
     refetchInterval: 5000, // Poll every 5 seconds
     refetchIntervalInBackground: true,
+    enabled: isAuthenticated, // Only run when user is logged in
   });
 
   // Log errors

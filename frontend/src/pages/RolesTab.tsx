@@ -2,7 +2,7 @@
  * Roles Tab - Comprehensive Permission Management
  * Dynamic: Auto-syncs with tables, buttons, and pages
  */
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Edit, Trash2, Loader2, ChevronDown, ChevronRight } from 'lucide-react';
 import type { Role, SystemPermissions, PagePermission, TablePermission, ButtonPermission, UserVisibilityPermission, User } from '../types';
@@ -215,7 +215,7 @@ function RoleFormModal({ role, onClose, onSuccess }: { role: Role | null; onClos
   const availablePages: PagePermission[] = [
     { page_path: '/', page_name: 'Dashboard', can_access: false },
     { page_path: '/pages', page_name: 'Tüm Sayfalar', can_access: false },
-    { page_path: '/admin', page_name: 'Yönetim Paneli', can_access: false },
+    { page_path: '/admin', page_name: 'Sayfa Yönetimi', can_access: false },
     { page_path: '/user-management', page_name: 'Kullanıcı Yönetimi', can_access: false },
     { page_path: '/configurations', page_name: 'Yapılandırmalar', can_access: false },
     { page_path: '/integrations', page_name: 'Entegrasyonlar', can_access: false },
@@ -245,6 +245,11 @@ function RoleFormModal({ role, onClose, onSuccess }: { role: Role | null; onClos
     can_export_data: role?.extended?.can_export_data || false,
   });
 
+  // UI preferences state
+  const [showModuleCategories, setShowModuleCategories] = useState<boolean>(
+    role?.extended?.show_module_categories !== false
+  );
+
   // Page permissions state
   const [pagePermissions, setPagePermissions] = useState<PagePermission[]>(
     availablePages.map(page => {
@@ -254,44 +259,59 @@ function RoleFormModal({ role, onClose, onSuccess }: { role: Role | null; onClos
   );
 
   // Table permissions state
-  const [tablePermissions, setTablePermissions] = useState<Record<string, TablePermission>>(() => {
-    const initial: Record<string, TablePermission> = {};
-    tables?.forEach((table: any) => {
-      const existing = role?.table_permissions?.find(t => t.table_name === table.table_name);
-      initial[table.table_name] = existing || {
-        table_name: table.table_name,
-        can_view: false,
-        can_create: false,
-        can_update: false,
-        can_delete: false,
-        can_export_pdf: false,
-        can_export_excel: false,
-        can_change_view_settings: false,
-      };
-    });
-    return initial;
-  });
+  const [tablePermissions, setTablePermissions] = useState<Record<string, TablePermission>>({});
 
   // Button permissions state
-  const [buttonPermissions, setButtonPermissions] = useState<Record<number, boolean>>(() => {
-    const initial: Record<number, boolean> = {};
-    allButtons?.forEach((button: any) => {
-      const existing = role?.button_permissions?.find(b => b.button_id === button.id);
-      initial[button.id] = existing?.can_see || false;
-    });
-    return initial;
-  });
+  const [buttonPermissions, setButtonPermissions] = useState<Record<number, boolean>>({});
 
   // User visibility permissions state
   // Default: all users visible (can_view = true)
-  const [userVisibilityPermissions, setUserVisibilityPermissions] = useState<Record<number, boolean>>(() => {
-    const initial: Record<number, boolean> = {};
-    allUsers?.forEach((user: User) => {
-      const existing = role?.user_visibility_permissions?.find(u => u.visible_user === user.id);
-      initial[user.id] = existing?.can_view !== false; // Default true
-    });
-    return initial;
-  });
+  const [userVisibilityPermissions, setUserVisibilityPermissions] = useState<Record<number, boolean>>({});
+
+  // Effect to initialize table permissions when tables data loads
+  useEffect(() => {
+    if (tables && tables.length > 0) {
+      const initial: Record<string, TablePermission> = {};
+      tables.forEach((table: any) => {
+        const existing = role?.table_permissions?.find(t => t.table_name === table.table_name);
+        initial[table.table_name] = existing || {
+          table_name: table.table_name,
+          can_view: false,
+          can_create: false,
+          can_update: false,
+          can_delete: false,
+          can_export_pdf: false,
+          can_export_excel: false,
+          can_change_view_settings: false,
+        };
+      });
+      setTablePermissions(initial);
+    }
+  }, [tables, role?.table_permissions]);
+
+  // Effect to initialize button permissions when buttons data loads
+  useEffect(() => {
+    if (allButtons && allButtons.length > 0) {
+      const initial: Record<number, boolean> = {};
+      allButtons.forEach((button: any) => {
+        const existing = role?.button_permissions?.find((b: any) => b.button_id === button.id);
+        initial[button.id] = existing?.can_see || false;
+      });
+      setButtonPermissions(initial);
+    }
+  }, [allButtons, role?.button_permissions]);
+
+  // Effect to initialize user visibility permissions when users data loads
+  useEffect(() => {
+    if (allUsers && allUsers.length > 0) {
+      const initial: Record<number, boolean> = {};
+      allUsers.forEach((user: User) => {
+        const existing = role?.user_visibility_permissions?.find((u: any) => u.visible_user === user.id);
+        initial[user.id] = existing?.can_view !== false; // Default true
+      });
+      setUserVisibilityPermissions(initial);
+    }
+  }, [allUsers, role?.user_visibility_permissions]);
 
   // Collapsible state for tables
   const [expandedTables, setExpandedTables] = useState<Record<string, boolean>>({});
@@ -365,7 +385,10 @@ function RoleFormModal({ role, onClose, onSuccess }: { role: Role | null; onClos
     const payload = {
       name: formData.name,
       description: formData.description,
-      system_permissions: systemPermissions,
+      system_permissions: {
+        ...systemPermissions,
+        show_module_categories: showModuleCategories,
+      },
       page_permissions: pagePerms,
       table_permissions: tablePerms,
       button_permissions: buttonPerms,
@@ -410,6 +433,239 @@ function RoleFormModal({ role, onClose, onSuccess }: { role: Role | null; onClos
                 className="w-full px-3 py-2 border rounded"
                 placeholder="Kısa açıklama"
               />
+            </div>
+          </div>
+
+          {/* System Permissions - Admin Level */}
+          <div className="border-t pt-4">
+            <h4 className="font-bold text-lg mb-3 flex items-center gap-2">
+              ⚙️ Sistem Yönetim Yetkileri
+              <span className="text-xs text-gray-500 font-normal ml-2">
+                (Admin paneli erişim yetkileri)
+              </span>
+            </h4>
+            
+            {/* Info Box */}
+            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4 text-sm text-amber-800">
+              <strong>⚠️ Dikkat:</strong> Bu yetkiler yönetim paneline erişimi kontrol eder. 
+              Yanlış yapılandırma güvenlik açığına neden olabilir.
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              {/* User Management */}
+              <label className="flex items-start gap-3 p-3 border rounded hover:bg-gray-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={systemPermissions.can_manage_users}
+                  onChange={(e) => setSystemPermissions({...systemPermissions, can_manage_users: e.target.checked})}
+                  className="mt-1 w-4 h-4"
+                />
+                <div>
+                  <div className="font-medium text-sm">👤 Kullanıcı Yönetimi</div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    <span className="text-green-600">✓ Açık:</span> Kullanıcı ekle/düzenle/sil<br/>
+                    <span className="text-red-600">✗ Kapalı:</span> Kullanıcı yönetim ekranı gizli
+                  </div>
+                </div>
+              </label>
+
+              {/* Role Management */}
+              <label className="flex items-start gap-3 p-3 border rounded hover:bg-gray-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={systemPermissions.can_manage_roles}
+                  onChange={(e) => setSystemPermissions({...systemPermissions, can_manage_roles: e.target.checked})}
+                  className="mt-1 w-4 h-4"
+                />
+                <div>
+                  <div className="font-medium text-sm">🎭 Rol Yönetimi</div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    <span className="text-green-600">✓ Açık:</span> Rol ekle/düzenle/sil<br/>
+                    <span className="text-red-600">✗ Kapalı:</span> Roller sekmesi gizli
+                  </div>
+                </div>
+              </label>
+
+              {/* Table Management */}
+              <label className="flex items-start gap-3 p-3 border rounded hover:bg-gray-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={systemPermissions.can_manage_tables}
+                  onChange={(e) => setSystemPermissions({...systemPermissions, can_manage_tables: e.target.checked})}
+                  className="mt-1 w-4 h-4"
+                />
+                <div>
+                  <div className="font-medium text-sm">📋 Tablo Yönetimi</div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    <span className="text-green-600">✓ Açık:</span> Tablo oluştur/yapılandır<br/>
+                    <span className="text-red-600">✗ Kapalı:</span> Sayfa Yönetimi ekranı gizli
+                  </div>
+                </div>
+              </label>
+
+              {/* Column Management */}
+              <label className="flex items-start gap-3 p-3 border rounded hover:bg-gray-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={systemPermissions.can_manage_columns}
+                  onChange={(e) => setSystemPermissions({...systemPermissions, can_manage_columns: e.target.checked})}
+                  className="mt-1 w-4 h-4"
+                />
+                <div>
+                  <div className="font-medium text-sm">📊 Kolon Yönetimi</div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    <span className="text-green-600">✓ Açık:</span> Tablo kolonlarını düzenle<br/>
+                    <span className="text-red-600">✗ Kapalı:</span> Kolon ayarları gizli
+                  </div>
+                </div>
+              </label>
+
+              {/* Button Management */}
+              <label className="flex items-start gap-3 p-3 border rounded hover:bg-gray-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={systemPermissions.can_manage_buttons}
+                  onChange={(e) => setSystemPermissions({...systemPermissions, can_manage_buttons: e.target.checked})}
+                  className="mt-1 w-4 h-4"
+                />
+                <div>
+                  <div className="font-medium text-sm">🔘 Buton Yönetimi</div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    <span className="text-green-600">✓ Açık:</span> Aksiyon butonları ekle/düzenle<br/>
+                    <span className="text-red-600">✗ Kapalı:</span> Buton ayarları gizli
+                  </div>
+                </div>
+              </label>
+
+              {/* Dialog Management */}
+              <label className="flex items-start gap-3 p-3 border rounded hover:bg-gray-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={systemPermissions.can_manage_dialogs}
+                  onChange={(e) => setSystemPermissions({...systemPermissions, can_manage_dialogs: e.target.checked})}
+                  className="mt-1 w-4 h-4"
+                />
+                <div>
+                  <div className="font-medium text-sm">💬 Dialog Yönetimi</div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    <span className="text-green-600">✓ Açık:</span> Popup/dialog ekle/düzenle<br/>
+                    <span className="text-red-600">✗ Kapalı:</span> Dialog ayarları gizli
+                  </div>
+                </div>
+              </label>
+
+              {/* Integration Management */}
+              <label className="flex items-start gap-3 p-3 border rounded hover:bg-gray-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={systemPermissions.can_manage_integrations}
+                  onChange={(e) => setSystemPermissions({...systemPermissions, can_manage_integrations: e.target.checked})}
+                  className="mt-1 w-4 h-4"
+                />
+                <div>
+                  <div className="font-medium text-sm">🔗 Entegrasyon Yönetimi</div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    <span className="text-green-600">✓ Açık:</span> API/IoT entegrasyonları yapılandır<br/>
+                    <span className="text-red-600">✗ Kapalı:</span> Entegrasyonlar sayfası gizli
+                  </div>
+                </div>
+              </label>
+
+              {/* Trigger Management */}
+              <label className="flex items-start gap-3 p-3 border rounded hover:bg-gray-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={systemPermissions.can_manage_triggers}
+                  onChange={(e) => setSystemPermissions({...systemPermissions, can_manage_triggers: e.target.checked})}
+                  className="mt-1 w-4 h-4"
+                />
+                <div>
+                  <div className="font-medium text-sm">⚡ Tetikleme Yönetimi</div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    <span className="text-green-600">✓ Açık:</span> Otomatik tetikleyiciler oluştur<br/>
+                    <span className="text-red-600">✗ Kapalı:</span> Tetiklemeler sayfası gizli
+                  </div>
+                </div>
+              </label>
+
+              {/* Report Management */}
+              <label className="flex items-start gap-3 p-3 border rounded hover:bg-gray-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={systemPermissions.can_manage_reports}
+                  onChange={(e) => setSystemPermissions({...systemPermissions, can_manage_reports: e.target.checked})}
+                  className="mt-1 w-4 h-4"
+                />
+                <div>
+                  <div className="font-medium text-sm">📈 Rapor Yönetimi</div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    <span className="text-green-600">✓ Açık:</span> Rapor şablonları oluştur<br/>
+                    <span className="text-red-600">✗ Kapalı:</span> Rapor Yönetimi sayfası gizli
+                  </div>
+                </div>
+              </label>
+
+              {/* Matching Management */}
+              <label className="flex items-start gap-3 p-3 border rounded hover:bg-gray-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={systemPermissions.can_manage_matchings}
+                  onChange={(e) => setSystemPermissions({...systemPermissions, can_manage_matchings: e.target.checked})}
+                  className="mt-1 w-4 h-4"
+                />
+                <div>
+                  <div className="font-medium text-sm">🔀 Eşleştirme Yönetimi</div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    <span className="text-green-600">✓ Açık:</span> Veri eşleştirme kuralları tanımla<br/>
+                    <span className="text-red-600">✗ Kapalı:</span> Eşleşmeler sayfası gizli
+                  </div>
+                </div>
+              </label>
+
+              {/* Export Data */}
+              <label className="flex items-start gap-3 p-3 border rounded hover:bg-gray-50 cursor-pointer col-span-2">
+                <input
+                  type="checkbox"
+                  checked={systemPermissions.can_export_data}
+                  onChange={(e) => setSystemPermissions({...systemPermissions, can_export_data: e.target.checked})}
+                  className="mt-1 w-4 h-4"
+                />
+                <div>
+                  <div className="font-medium text-sm">📥 Veri Dışa Aktarma</div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    <span className="text-green-600">✓ Açık:</span> Tüm tablolardan PDF/Excel export yapabilir<br/>
+                    <span className="text-red-600">✗ Kapalı:</span> Export butonları gizli (tablo bazlı yetkiler hala geçerli)
+                  </div>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          {/* UI Preferences */}
+          <div className="border-t pt-4">
+            <h4 className="font-bold text-lg mb-3 flex items-center gap-2">
+              🎨 Arayüz Tercihleri
+              <span className="text-xs text-gray-500 font-normal ml-2 cursor-help" title="Sidebar görünümü ve kullanıcı arayüzü tercihlerini belirler">
+                (Kullanıcı arayüzü ayarları)
+              </span>
+            </h4>
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+              <label className="flex items-start gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showModuleCategories}
+                  onChange={(e) => setShowModuleCategories(e.target.checked)}
+                  className="mt-1 w-4 h-4"
+                />
+                <div>
+                  <div className="font-medium text-sm text-gray-900">Modül Başlıklarını Göster</div>
+                  <div className="text-xs text-gray-600 mt-1">
+                    <span className="text-green-600">✓ Açık:</span> Sidebar'da menüler <strong>Yönetim</strong>, <strong>Sistem</strong> ve <strong>Sayfalarım</strong> başlıkları altında gruplandırılır (açılır/kapanır).
+                    <br/>
+                    <span className="text-red-600">✗ Kapalı:</span> Tüm menüler düz liste halinde gösterilir.
+                  </div>
+                </div>
+              </label>
             </div>
           </div>
 

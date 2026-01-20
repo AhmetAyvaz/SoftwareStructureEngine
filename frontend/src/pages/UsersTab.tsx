@@ -11,6 +11,18 @@ export default function UserManagementPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingUser, setEditingUser] = useState<any>(null);
 
+  const { data: currentUser } = useQuery({
+    queryKey: ['current-user'],
+    queryFn: async () => {
+      const token = localStorage.getItem('access_token');
+      const response = await fetch('/api/auth/me/', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error('Failed to fetch current user');
+      return response.json();
+    },
+  });
+
   const { data: users, isLoading } = useQuery({
     queryKey: ['users'],
     queryFn: async () => {
@@ -42,19 +54,67 @@ export default function UserManagementPage() {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!response.ok) throw new Error('Delete failed');
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || 'Delete failed');
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
       alert('Kullanıcı silindi');
     },
+    onError: (error: Error) => {
+      alert(`Hata: ${error.message}`);
+    },
+  });
+
+  const resetPasswordMutation = useMutation({
+    mutationFn: async (userId: number) => {
+      const token = localStorage.getItem('access_token');
+      const response = await fetch(`/api/auth/users/${userId}/send_password_reset_email/`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+      });
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || 'Failed to send password reset email');
+      }
+      return response.json();
+    },
+    onSuccess: (data) => {
+      alert(data.message || 'Şifre sıfırlama linki email adresine gönderildi');
+    },
+    onError: (error: Error) => {
+      alert(`Hata: ${error.message}`);
+    },
   });
 
   function handleDelete(user: any) {
+    // Check if trying to delete a superuser
+    if (user.is_superuser) {
+      // Count superusers
+      const superuserCount = users?.filter((u: any) => u.is_superuser).length || 0;
+      if (superuserCount <= 1) {
+        alert('Sistemde en az bir Süper Admin bulunmalıdır. Son Süper Admin silinemez.');
+        return;
+      }
+    }
+
     if (confirm(`${user.username} kullanıcısını silmek istediğinize emin misiniz?`)) {
       deleteMutation.mutate(user.id);
     }
   }
+
+  const canDeleteUser = (user: any) => {
+    // Only superusers can delete other superusers
+    if (user.is_superuser && !currentUser?.is_superuser) {
+      return false;
+    }
+    return true;
+  };
 
   if (isLoading) {
     return <div className="flex justify-center p-8"><Loader2 className="w-8 h-8 animate-spin" /></div>;
@@ -134,20 +194,37 @@ export default function UserManagementPage() {
                     >
                       <Edit className="w-4 h-4" />
                     </button>
-                    <button
-                      onClick={() => alert('Şifre sıfırlama özelliği yakında...')}
-                      className="p-1 hover:bg-yellow-100 rounded text-yellow-600"
-                      title="Şifre Sıfırla"
-                    >
-                      <Key className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => handleDelete(user)}
-                      className="p-1 hover:bg-red-100 rounded text-red-600"
-                      title="Sil"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {currentUser?.is_superuser && (
+                      <button
+                        onClick={() => {
+                          if (confirm(`${user.username} kullanıcısına şifre sıfırlama linki göndermek istediğinize emin misiniz?`)) {
+                            resetPasswordMutation.mutate(user.id);
+                          }
+                        }}
+                        disabled={!user.email || resetPasswordMutation.isPending}
+                        className="p-1 hover:bg-yellow-100 rounded text-yellow-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                        title={user.email ? "Şifre Sıfırlama Linki Gönder" : "Kullanıcının email adresi tanımlı değil"}
+                      >
+                        <Key className="w-4 h-4" />
+                      </button>
+                    )}
+                    {canDeleteUser(user) ? (
+                      <button
+                        onClick={() => handleDelete(user)}
+                        className="p-1 hover:bg-red-100 rounded text-red-600"
+                        title="Sil"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <button
+                        disabled
+                        className="p-1 rounded text-gray-300 cursor-not-allowed"
+                        title="Sadece Süper Admin başka bir Süper Admin'i silebilir"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -172,6 +249,21 @@ export default function UserManagementPage() {
 }
 
 function UserFormModal({ user, roles, onClose, onSuccess }: any) {
+  // Get current logged-in user info
+  const { data: currentUser } = useQuery({
+    queryKey: ['current-user'],
+    queryFn: async () => {
+      const token = localStorage.getItem('access_token');
+      const response = await fetch('/api/auth/me/', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error('Failed to fetch current user');
+      return response.json();
+    },
+  });
+
+  const isCurrentUserSuperAdmin = currentUser?.is_superuser || false;
+
   const [formData, setFormData] = useState({
     username: user?.username || '',
     email: user?.email || '',
@@ -272,54 +364,89 @@ function UserFormModal({ user, roles, onClose, onSuccess }: any) {
                 placeholder={user ? 'Değiştirmek için doldurun' : ''}
               />
             </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">Roller</label>
-              <select
-                multiple
-                value={formData.group_ids.map(String)}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    group_ids: Array.from(e.target.selectedOptions, (o) => Number(o.value)),
-                  })
-                }
-                className="w-full px-3 py-2 border rounded"
-                size={4}
-              >
+            <div className="col-span-2">
+              <label className="block text-sm font-medium mb-2">Roller</label>
+              <div className="grid grid-cols-3 gap-3 p-4 border rounded bg-gray-50">
                 {roles.map((role: any) => (
-                  <option key={role.id} value={role.id}>
-                    {role.name}
-                  </option>
+                  <label key={role.id} className="flex items-center gap-2 cursor-pointer hover:bg-white p-2 rounded">
+                    <input
+                      type="checkbox"
+                      checked={formData.group_ids.includes(role.id)}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setFormData({
+                            ...formData,
+                            group_ids: [...formData.group_ids, role.id],
+                          });
+                        } else {
+                          setFormData({
+                            ...formData,
+                            group_ids: formData.group_ids.filter((id: number) => id !== role.id),
+                          });
+                        }
+                      }}
+                      className="w-4 h-4"
+                    />
+                    <span className="text-sm">{role.name}</span>
+                  </label>
                 ))}
-              </select>
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={formData.is_active}
-                onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
-              />
-              <span className="text-sm">Aktif</span>
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={formData.is_staff}
-                onChange={(e) => setFormData({ ...formData, is_staff: e.target.checked })}
-              />
-              <span className="text-sm">Staff</span>
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={formData.is_superuser}
-                onChange={(e) => setFormData({ ...formData, is_superuser: e.target.checked })}
-              />
-              <span className="text-sm">Süper Admin</span>
-            </label>
+          <div className="border-t pt-4 mt-2">
+            <label className="block text-sm font-medium mb-3">Sistem Yetkileri</label>
+            <div className={`grid gap-4 ${isCurrentUserSuperAdmin ? 'grid-cols-3' : 'grid-cols-1'}`}>
+              <label className="flex items-start gap-2 p-3 border rounded hover:bg-gray-50 cursor-pointer" title="Kullanıcı hesabı aktif mi? Kapalıysa sisteme giriş yapamaz.">
+                <input
+                  type="checkbox"
+                  checked={formData.is_active}
+                  onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
+                  className="mt-1 w-4 h-4"
+                />
+                <div>
+                  <div className="text-sm font-medium">Aktif</div>
+                  <div className="text-xs text-gray-500 mt-1">Kullanıcı sisteme giriş yapabilir</div>
+                </div>
+              </label>
+
+              {isCurrentUserSuperAdmin && (
+                <>
+                  <label className="flex items-start gap-2 p-3 border rounded hover:bg-gray-50 cursor-pointer" title="Django Admin Paneline (/admin) giriş yetkisi. Normal uygulama için ek yetki vermez.">
+                    <input
+                      type="checkbox"
+                      checked={formData.is_staff}
+                      onChange={(e) => setFormData({ ...formData, is_staff: e.target.checked })}
+                      className="mt-1 w-4 h-4"
+                    />
+                    <div>
+                      <div className="text-sm font-medium">Staff</div>
+                      <div className="text-xs text-gray-500 mt-1">Django Admin paneline giriş yapabilir</div>
+                    </div>
+                  </label>
+
+                  <label className="flex items-start gap-2 p-3 border rounded hover:bg-red-50 cursor-pointer border-red-200" title="TÜM YETKİLERE SAHİP! Rol kontrollerini bypass eder, her şeyi yapabilir.">
+                    <input
+                      type="checkbox"
+                      checked={formData.is_superuser}
+                      onChange={(e) => setFormData({ ...formData, is_superuser: e.target.checked })}
+                      className="mt-1 w-4 h-4"
+                    />
+                    <div>
+                      <div className="text-sm font-medium text-red-600">Süper Admin</div>
+                      <div className="text-xs text-red-500 mt-1">Tüm yetkilere sahip, rol kontrollerini atlar</div>
+                    </div>
+                  </label>
+                </>
+              )}
+            </div>
+
+            {isCurrentUserSuperAdmin && (
+              <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded text-xs text-blue-800">
+                <strong>Not:</strong> Süper Admin işaretlenirse, kullanıcı tüm rol kısıtlamalarını bypass eder ve her şeye erişebilir.
+                Staff sadece Django admin paneline giriş verir.
+              </div>
+            )}
           </div>
 
           <div className="flex gap-3 pt-4">

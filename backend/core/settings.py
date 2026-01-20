@@ -79,16 +79,16 @@ WSGI_APPLICATION = 'core.wsgi.application'
 # Multi-Database Support: Master DB + Dynamic Company DBs
 # Automatically select database based on environment variables
 
-if os.environ.get('DB_HOST'):
+if config('DB_HOST', default=None):
     # PostgreSQL Configuration (Docker/Production)
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.postgresql',
-            'NAME': os.environ.get('DB_NAME', 'megayapi_master'),
-            'USER': os.environ.get('DB_USER', 'postgres'),
-            'PASSWORD': os.environ.get('DB_PASSWORD', 'postgres'),
-            'HOST': os.environ.get('DB_HOST', 'localhost'),
-            'PORT': os.environ.get('DB_PORT', '5432'),
+            'NAME': config('DB_NAME', default='megayapi_master'),
+            'USER': config('DB_USER', default='postgres'),
+            'PASSWORD': config('DB_PASSWORD', default='postgres'),
+            'HOST': config('DB_HOST', default='localhost'),
+            'PORT': config('DB_PORT', default='5432'),
         }
     }
 else:
@@ -158,6 +158,9 @@ CORS_ALLOW_ALL_ORIGINS = DEBUG
 CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='http://localhost:5173,http://localhost:5174,http://localhost:3000').split(',')
 CORS_ALLOW_CREDENTIALS = True
 
+# X-Frame-Options - Allow iframe embedding for PDF preview
+X_FRAME_OPTIONS = 'ALLOWALL' if DEBUG else 'SAMEORIGIN'
+
 # Custom Settings
 DYNAMIC_DB_CONFIG_MODEL = 'database_manager.CompanyDatabase'
 
@@ -211,3 +214,21 @@ CELERY_RESULT_EXPIRES = 3600  # 1 hour
 # Worker settings
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 CELERY_WORKER_MAX_TASKS_PER_CHILD = 1000
+
+# ============================================================================
+# EMAIL CONFIGURATION
+# ============================================================================
+
+# Development: Console backend (emails printed to console)
+# Production: SMTP backend (real emails sent)
+if DEBUG:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+    EMAIL_HOST = config('EMAIL_HOST', default='smtp.gmail.com')
+    EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
+    EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
+    EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
+    EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
+
+DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='noreply@megayapi.com')

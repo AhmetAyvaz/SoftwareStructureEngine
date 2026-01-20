@@ -15,6 +15,11 @@ interface Table {
   id: number;
   table_name: string;
   display_name: string;
+  actual_db_table: string;
+  is_shared: boolean;
+  is_parent?: boolean;
+  is_child?: boolean;
+  parent_table?: number;
 }
 
 export default function EditButtonForm({ buttonId, onClose, onSuccess }: EditButtonFormProps) {
@@ -24,6 +29,7 @@ export default function EditButtonForm({ buttonId, onClose, onSuccess }: EditBut
 
   const [formData, setFormData] = useState({
     table: '',
+    data_table: '', // Veri İşleme Tablosu
     button_name: '',
     display_text: '',
     button_type: 'row',
@@ -51,6 +57,7 @@ export default function EditButtonForm({ buttonId, onClose, onSuccess }: EditBut
         // Populate form with existing button data
         setFormData({
           table: buttonData.table?.toString() || '',
+          data_table: buttonData.data_table?.toString() || '',
           button_name: buttonData.button_name || '',
           display_text: buttonData.display_text || '',
           button_type: buttonData.button_type || 'row',
@@ -74,12 +81,25 @@ export default function EditButtonForm({ buttonId, onClose, onSuccess }: EditBut
       .finally(() => setFetching(false));
   }, [buttonId]);
 
+  // Clear table field when switching to dialog_button type
+  useEffect(() => {
+    if (formData.button_type === 'dialog_button') {
+      setFormData(prev => ({ ...prev, table: '' }));
+    }
+  }, [formData.button_type]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
 
     try {
       const cleanData: any = { ...formData };
+
+      // Dialog buttons don't need positioning table (table=NULL)
+      if (cleanData.button_type === 'dialog_button') {
+        cleanData.table = null;
+      }
+
       if (!cleanData.show_condition) delete cleanData.show_condition;
       if (!cleanData.confirmation_message) delete cleanData.confirmation_message;
       if (!cleanData.icon) delete cleanData.icon;
@@ -133,25 +153,53 @@ export default function EditButtonForm({ buttonId, onClose, onSuccess }: EditBut
         <div className="bg-white rounded-lg p-4 space-y-4">
           <h4 className="font-medium text-gray-900">Temel Bilgiler</h4>
 
-          {/* Table Selection */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Tablo <span className="text-red-500">*</span>
-            </label>
-            <select
-              required
-              value={formData.table}
-              onChange={(e) => setFormData({ ...formData, table: e.target.value })}
-              className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            >
-              <option value="">Tablo seçin...</option>
-              {tables.map((table) => (
-                <option key={table.id} value={table.id}>
-                  {table.display_name} ({table.table_name})
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Table Selection - Hidden for dialog buttons */}
+          {formData.button_type !== 'dialog_button' && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Konumlandırma Tablosu (Buton Nerede Görünsün?) <span className="text-red-500">*</span>
+              </label>
+              <select
+                required
+                value={formData.table}
+                onChange={(e) => setFormData({ ...formData, table: e.target.value })}
+                className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              >
+                <option value="">Tablo seçin...</option>
+                {tables.map((table) => (
+                  <option key={table.id} value={table.id}>
+                    {table.display_name} ({table.table_name})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Veri İşleme Tablosu (Data Table) - For dialog buttons */}
+          {formData.button_type === 'dialog_button' && (
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+              <label className="block text-sm font-medium text-blue-900 mb-1">
+                Veri İşleme Tablosu (Fiziksel Veritabanı Tablosu)
+              </label>
+              <select
+                value={formData.data_table}
+                onChange={(e) => setFormData({ ...formData, data_table: e.target.value })}
+                className="w-full px-3 py-2 border border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white"
+              >
+                <option value="">Veri tablosu seçin...</option>
+                {tables
+                  .filter(table => table.is_parent || (!table.is_parent && !table.is_child))
+                  .map((table) => (
+                    <option key={table.id} value={table.id}>
+                      {table.display_name} ({table.table_name})
+                    </option>
+                  ))}
+              </select>
+              <p className="text-xs text-blue-700 mt-1">
+                ℹ️ Statü değiştirme, droplist onaylama gibi işlemler için veri tablosu seçin. Seçilen tablonun kolonları kullanılır.
+              </p>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-4">
             {/* Button Name */}
@@ -230,6 +278,7 @@ export default function EditButtonForm({ buttonId, onClose, onSuccess }: EditBut
                 <option value="row">Satır (Her kayıt için)</option>
                 <option value="genel">Genel (Sayfa başında)</option>
                 <option value="bulk">Toplu (Seçililer için)</option>
+                <option value="dialog_button">Dialog Butonu</option>
               </select>
             </div>
 

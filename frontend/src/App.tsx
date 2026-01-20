@@ -15,9 +15,11 @@ import GenelButtonDialog from './components/GenelButtonDialog';
 import SettingsPage from './pages/SettingsPage';
 import TablesListPage from './pages/TablesListPage';
 import LoginPage from './pages/LoginPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
 import UserManagementPage from './pages/UserManagementPage';
 import ReportManagement from './pages/ReportManagement';
 import ConfigurationsPage from './pages/ConfigurationsPage';
+import PDFManagementPage from './pages/PDFManagementPage';
 import IntegrationsPage from './pages/IntegrationsPage';
 import TableMatchingsPage from './pages/TableMatchingsPage';
 import TriggersPage from './pages/TriggersPage';
@@ -91,6 +93,7 @@ function AppRoutes() {
     <>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
         <Route
           path="/*"
           element={
@@ -154,6 +157,14 @@ function AppRoutes() {
                     element={
                       <PermissionProtectedRoute path="/configurations">
                         <ConfigurationsPage />
+                      </PermissionProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/pdf-management"
+                    element={
+                      <PermissionProtectedRoute path="/pdf-management">
+                        <PDFManagementPage />
                       </PermissionProtectedRoute>
                     }
                   />
@@ -472,8 +483,8 @@ function TablePage() {
     <div className="space-y-6">
       {/* Page Header with Genel Buttons */}
       <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-bold text-gray-800 capitalize">
-          {tableName.replace('_', ' ')}
+        <h2 className="text-2xl font-bold text-gray-800">
+          {tableData?.display_name || tableName.replace('_', ' ')}
         </h2>
         <div className="flex items-center gap-2">
           {genelButtons.map((button: any) => (

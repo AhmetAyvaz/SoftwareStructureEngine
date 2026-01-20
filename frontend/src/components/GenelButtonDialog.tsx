@@ -275,11 +275,14 @@ export default function GenelButtonDialog({
           // Create a map of table ID to table name
           const tableMap = new Map(tables.map((t: any) => [t.id, t.table_name]));
 
-          // Filter for dialog_button type and matching table
+          // Filter for dialog_button type by matching button_name pattern with dialog_name
+          // Dialog buttons have table=NULL, so we use button_name pattern matching
+          // Example: button "save_add_records_system_login_dialog" belongs to dialog "add_records_system_login_dialog"
+          const dialogName = dialogMetadata.dialog_name;
           const filteredButtons = buttons
             .filter((btn: any) =>
               btn.button_type === 'dialog_button' &&
-              btn.table === dialogMetadata.table
+              btn.button_name.includes(dialogName)
             )
             .map((btn: any) => ({
               ...btn,
@@ -288,7 +291,12 @@ export default function GenelButtonDialog({
             }))
             .sort((a: any, b: any) => (a.order || 0) - (b.order || 0));
 
-          console.log('🔘 Dialog Buttons loaded:', filteredButtons);
+          console.log('🔘 Dialog Buttons loaded:', {
+            dialogName,
+            totalButtons: buttons.length,
+            filteredButtons: filteredButtons.length,
+            buttons: filteredButtons
+          });
           setDialogButtons(filteredButtons);
         })
         .catch(err => console.error('Failed to fetch dialog buttons:', err));
@@ -396,8 +404,18 @@ export default function GenelButtonDialog({
       });
 
       // Call the button function with form data to save/create record
-      console.log('📤 Sending POST request to:', `/api/metadata/tables/${tableName}/button/${button.button_name}/`);
-      const response = await fetch(`/api/metadata/tables/${tableName}/button/${button.button_name}/`, {
+      // Use clickedButton if provided (dialog save button), otherwise use the button that opened the dialog
+      const targetButton = clickedButton || button;
+      const targetButtonName = clickedButton ? clickedButton.button_name : button.button_name;
+      const targetTableName = clickedButton?.data_table_name || tableName;
+
+      console.log('📤 Sending POST request:', {
+        tableName: targetTableName,
+        buttonName: targetButtonName,
+        url: `/api/metadata/tables/${targetTableName}/button/${targetButtonName}/`
+      });
+
+      const response = await fetch(`/api/metadata/tables/${targetTableName}/button/${targetButtonName}/`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -460,45 +478,10 @@ export default function GenelButtonDialog({
           setFileData({});
         }
 
-        // If the clicked dialog button has secondary actions, execute them
-        if (clickedButton && clickedButton.button_action_types && clickedButton.button_action_types.length > 1) {
-          console.log('🎯 Executing secondary actions for dialog button:', clickedButton.button_action_types);
-
-          // IMPORTANT: Use the positioning table_name, NOT data_table_name
-          // The action dispatcher needs to find the button by its table association
-          // It will internally route to the data_table for the actual operations
-          const actionTableName = clickedButton.table_name;
-
-          console.log('🔍 Dialog button details:', {
-            button_name: clickedButton.button_name,
-            table_name: clickedButton.table_name,
-            data_table_name: clickedButton.data_table_name,
-            actionTableName,
-            newRowId,
-          });
-
-          // Call action dispatcher with the dialog button's actions
-          const actionResponse = await fetch('/api/actions/dispatch/', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              table_name: actionTableName,
-              button_name: clickedButton.button_name,
-              row_id: newRowId,
-              params: formData,
-            }),
-          });
-
-          const actionResult = await actionResponse.json();
-          console.log('✅ Secondary actions result:', actionResult);
-
-          if (actionResult.status === 'error') {
-            alert('⚠️ Kayıt başarılı ama ek aksiyon hatası: ' + actionResult.message);
-          }
-        }
+        // Secondary actions (change_status, auto_trigger_timestamp) are already handled
+        // by execute_button during INSERT/UPDATE, so we don't need to call action dispatcher
+        // for dialog buttons. This prevents unnecessary API calls and errors.
+        console.log('✅ Dialog button actions already applied during save (change_status, auto_trigger_timestamp)');
 
         // Invalidate table data to refresh the table
         await queryClient.invalidateQueries({ queryKey: ['table-data', tableName] });
@@ -685,7 +668,13 @@ export default function GenelButtonDialog({
               {hasFormView && (
                 <form onSubmit={(e) => {
                   // Find the save button to pass it to handleSubmit
-                  const saveButton = dialogButtons.find((btn: any) => btn.function_name === 'system_save_dialog');
+                  // Look for button with "kaydet" or "save" in display_text, or the first dialog button
+                  const saveButton = dialogButtons.find((btn: any) =>
+                    btn.display_text?.toLowerCase().includes('kaydet') ||
+                    btn.display_text?.toLowerCase().includes('save') ||
+                    btn.function_name?.toLowerCase().includes('save')
+                  ) || dialogButtons[0]; // Fallback to first button
+                  console.log('💾 Save button found:', saveButton);
                   handleSubmit(e, saveButton);
                 }} className="space-y-4">
                   <h4 className="text-sm font-semibold text-gray-700 border-b pb-2">
@@ -723,9 +712,9 @@ export default function GenelButtonDialog({
                         const buttonStyle = styleClasses[btn.button_style] || 'bg-gray-600 hover:bg-gray-700 text-white';
 
                         // Determine if this is a save/submit button
-                        // Check: function_name, display_text contains "Kaydet", or button_type is "dialog_button" and first button
+                        // Check: function_name contains "save", display_text contains "Kaydet", or first button
                         const isSystemSave =
-                          btn.function_name === 'system_save_dialog' ||
+                          btn.function_name?.toLowerCase().includes('save') ||
                           btn.display_text?.toLowerCase().includes('kaydet') ||
                           btn.display_text?.toLowerCase().includes('save') ||
                           (btn.button_type === 'dialog_button' && dialogButtons.indexOf(btn) === 0);

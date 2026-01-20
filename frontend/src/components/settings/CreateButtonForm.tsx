@@ -181,6 +181,14 @@ export default function CreateButtonForm({ onClose, tableId, buttonId, defaultBu
     }
   }, [formData.table, tables]);
 
+  // Clear table field when switching to/from dialog_button type
+  useEffect(() => {
+    if (formData.button_type === 'dialog_button') {
+      // Clear table field for dialog buttons (they don't need positioning table)
+      setFormData(prev => ({ ...prev, table: '' }));
+    }
+  }, [formData.button_type]);
+
   // Fetch columns from data_table for status/droplist columns
   useEffect(() => {
     const fetchDataTableColumns = async () => {
@@ -329,7 +337,7 @@ export default function CreateButtonForm({ onClose, tableId, buttonId, defaultBu
         dialog_title: data.dialog_title || '',
         dialog_config: data.dialog_config || null,
         button_action_type: data.button_action_type || 'default',
-        button_action_types: data.button_action_types || (data.button_action_type ? [data.button_action_type] : []),
+        button_action_types: data.button_action_types || (data.button_action_type ? [data.button_action_type] : (data.function_name ? ['default'] : [])),
         status_direction: data.status_direction || '',
         target_status: data.target_status || '',
         target_column: data.target_column || '', // Backward compatibility
@@ -408,6 +416,12 @@ export default function CreateButtonForm({ onClose, tableId, buttonId, defaultBu
     try {
       const cleanData: any = { ...formData };
 
+      // Dialog buttons don't need positioning table (table=NULL)
+      if (cleanData.button_type === 'dialog_button') {
+        cleanData.table = null;
+        console.log('🔧 Dialog button - setting table to NULL');
+      }
+
       // DEBUG: Log the droplist_lock_mode value
       console.log('🔍 Form submission - droplist_lock_mode:', formData.droplist_lock_mode);
       console.log('🔍 Full formData:', formData);
@@ -417,19 +431,28 @@ export default function CreateButtonForm({ onClose, tableId, buttonId, defaultBu
         cleanData.button_action_type = cleanData.button_action_types[0];
       }
 
-      // Set automatic function names for system actions based on button_action_types
-      if (cleanData.button_action_types.includes('change_status')) {
-        cleanData.function_name = 'system_change_status';
-      } else if (cleanData.button_action_types.includes('confirm_dropdown')) {
-        cleanData.function_name = 'system_confirm_dropdown';
-      } else if (cleanData.button_action_types.includes('open_dialog')) {
-        cleanData.function_name = 'system_open_dialog';
-      } else if (cleanData.button_action_types.includes('open_pdf')) {
-        cleanData.function_name = 'system_open_pdf';
-      } else if (cleanData.button_action_types.includes('delete_record')) {
-        cleanData.function_name = 'system_delete_record';
+      // Set automatic function names for system actions ONLY if there's no custom function (default action)
+      // If user has both 'default' and system actions, keep the custom function_name
+      const hasDefault = cleanData.button_action_types.includes('default');
+      const systemActions = ['change_status', 'confirm_dropdown', 'open_dialog', 'open_pdf', 'delete_record'];
+      const hasSystemAction = cleanData.button_action_types.some(action => systemActions.includes(action));
+
+      // ONLY override function_name if there's NO custom function (no 'default' action)
+      if (!hasDefault && hasSystemAction) {
+        // Pure system actions - set appropriate system function name
+        if (cleanData.button_action_types.includes('change_status')) {
+          cleanData.function_name = 'system_change_status';
+        } else if (cleanData.button_action_types.includes('confirm_dropdown')) {
+          cleanData.function_name = 'system_confirm_dropdown';
+        } else if (cleanData.button_action_types.includes('open_dialog')) {
+          cleanData.function_name = 'system_open_dialog';
+        } else if (cleanData.button_action_types.includes('open_pdf')) {
+          cleanData.function_name = 'system_open_pdf';
+        } else if (cleanData.button_action_types.includes('delete_record')) {
+          cleanData.function_name = 'system_delete_record';
+        }
       }
-      // For 'default' action type, user must provide function_name (validated by required field)
+      // If hasDefault is true, keep the custom function_name unchanged (multi-action support)
 
       // Set target_column for backward compatibility (use first non-empty value)
       if (cleanData.status_target_column) {
@@ -537,41 +560,47 @@ export default function CreateButtonForm({ onClose, tableId, buttonId, defaultBu
             Temel Bilgiler
           </h4>
 
-          {/* Konumlanma Tablosu (Positioning Table) - All tables */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Konumlanma Tablosu (Buton Nerede Görünsün?) <span className="text-red-500">*</span>
-            </label>
-            <select
-              required
-              value={formData.table}
-              onChange={(e) => setFormData({ ...formData, table: e.target.value })}
-              className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-              disabled={!!tableId}
-            >
-              <option value="">Tablo seçin...</option>
-              {tables.map((table) => (
-                <option key={table.id} value={table.id}>
-                  {table.display_name} ({table.actual_db_table})
-                  {table.is_parent ? ' 👨‍👧‍👦 Parent' : ''}
-                  {table.is_child ? ' 👶 Child' : ''}
-                  {table.is_shared ? ' 🔗 Shared' : ''}
-                </option>
-              ))}
-            </select>
-            <p className="text-xs text-gray-500 mt-1">
-              Buton hangi tablonun satırlarında görünecek?
-            </p>
-          </div>
-
-          {/* Veri İşleme Tablosu (Data Processing Table) - Only for child tables */}
-          {formData.table && tables.find(t => t.id.toString() === formData.table)?.is_child && (
-            <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-              <label className="block text-sm font-medium text-blue-900 mb-1">
-                Veri İşleme Tablosu (Fiziksel Veritabanı Tablosu) <span className="text-red-500">*</span>
+          {/* Konumlanma Tablosu (Positioning Table) - Hidden for dialog buttons */}
+          {formData.button_type !== 'dialog_button' && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Konumlanma Tablosu (Buton Nerede Görünsün?) <span className="text-red-500">*</span>
               </label>
               <select
                 required
+                value={formData.table}
+                onChange={(e) => setFormData({ ...formData, table: e.target.value })}
+                className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                disabled={!!tableId}
+              >
+                <option value="">Tablo seçin...</option>
+                {tables.map((table) => (
+                  <option key={table.id} value={table.id}>
+                    {table.display_name} ({table.actual_db_table})
+                    {table.is_parent ? ' 👨‍👧‍👦 Parent' : ''}
+                    {table.is_child ? ' 👶 Child' : ''}
+                    {table.is_shared ? ' 🔗 Shared' : ''}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-gray-500 mt-1">
+                Buton hangi tablonun satırlarında görünecek?
+              </p>
+            </div>
+          )}
+
+          {/* Veri İşleme Tablosu (Data Table) - For dialog buttons and child tables */}
+          {(formData.button_type === 'dialog_button' || (formData.table && tables.find(t => t.id.toString() === formData.table)?.is_child)) && (
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+              <label className="block text-sm font-medium text-blue-900 mb-1">
+                Veri İşleme Tablosu (Fiziksel Veritabanı Tablosu)
+                {/* Required only for child tables, optional for dialog buttons */}
+                {formData.table && tables.find(t => t.id.toString() === formData.table)?.is_child && (
+                  <span className="text-red-500"> *</span>
+                )}
+              </label>
+              <select
+                required={formData.table && tables.find(t => t.id.toString() === formData.table)?.is_child ? true : false}
                 value={formData.data_table}
                 onChange={(e) => setFormData({ ...formData, data_table: e.target.value })}
                 className="w-full px-3 py-2 border border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white"
@@ -587,7 +616,11 @@ export default function CreateButtonForm({ onClose, tableId, buttonId, defaultBu
                   ))}
               </select>
               <p className="text-xs text-blue-700 mt-1">
-                ℹ️ Child tablolar fiziksel veritabanı tablosu olmadığı için, veriler parent tabloya yazılır.
+                {formData.button_type === 'dialog_button' ? (
+                  <>ℹ️ Statü değiştirme, droplist onaylama gibi işlemler için veri tablosu seçin. Seçilen tablonun kolonları kullanılır.</>
+                ) : (
+                  <>ℹ️ Child tablolar fiziksel veritabanı tablosu olmadığı için, veriler parent tabloya yazılır.</>
+                )}
               </p>
             </div>
           )}

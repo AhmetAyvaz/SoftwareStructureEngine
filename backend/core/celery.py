@@ -36,6 +36,12 @@ app.conf.beat_schedule = {
         'task': 'apps.metadata.tasks.execute_table_matching_periodic',
         'schedule': 60.0,  # Run every 1 minute (will check each config's interval)
     },
+
+    # Scheduled email sender - runs every 1 minute to send due emails
+    'send-scheduled-emails': {
+        'task': 'apps.metadata.tasks.send_scheduled_emails_task',
+        'schedule': 60.0,  # Run every 1 minute
+    },
 }
 
 app.conf.timezone = 'Europe/Istanbul'

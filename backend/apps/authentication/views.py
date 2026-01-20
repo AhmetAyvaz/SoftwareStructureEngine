@@ -9,6 +9,8 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from django.core.mail import send_mail, get_connection
+from django.conf import settings
 from .models import UserProfile, LoginHistory
 from .serializers import (
     LoginSerializer,
@@ -18,6 +20,64 @@ from .serializers import (
     UserProfileSerializer,
     LoginHistorySerializer
 )
+
+
+def get_email_connection():
+    """
+    Get email connection based on SMTPSettings from Mail Yönetimi page.
+    Returns a connection configured from database settings.
+    Raises exception if SMTP is not configured.
+    """
+    try:
+        from apps.metadata.models import SMTPSettings
+        smtp_settings = SMTPSettings.load()
+
+        # Check if SMTP is configured and active
+        if not smtp_settings:
+            raise Exception('SMTP ayarları bulunamadı. Lütfen Mail Yönetimi sayfasından SMTP ayarlarını yapılandırın.')
+
+        if not smtp_settings.is_active:
+            raise Exception('SMTP ayarları aktif değil. Lütfen Mail Yönetimi sayfasından SMTP ayarlarını aktif edin.')
+
+        if not smtp_settings.smtp_host:
+            raise Exception('SMTP host bilgisi eksik. Lütfen Mail Yönetimi sayfasından SMTP host adresini girin.')
+
+        # Use SMTP backend (production)
+        from django.core.mail.backends.smtp import EmailBackend
+        return EmailBackend(
+            host=smtp_settings.smtp_host,
+            port=smtp_settings.smtp_port,
+            username=smtp_settings.smtp_username,
+            password=smtp_settings.smtp_password,
+            use_tls=smtp_settings.use_tls,
+            use_ssl=smtp_settings.use_ssl,
+            fail_silently=False,
+        )
+    except Exception as e:
+        # Re-raise with clear message
+        raise Exception(f'Email bağlantısı kurulamadı: {str(e)}')
+
+
+def send_email_with_settings(subject, message, recipient_list):
+    """
+    Send email using dynamic SMTP settings from Mail Yönetimi page.
+    """
+    try:
+        from apps.metadata.models import SMTPSettings
+        smtp_settings = SMTPSettings.load()
+        from_email = smtp_settings.from_email if (smtp_settings and smtp_settings.from_email) else settings.DEFAULT_FROM_EMAIL
+    except:
+        from_email = settings.DEFAULT_FROM_EMAIL
+
+    connection = get_email_connection()
+    send_mail(
+        subject=subject,
+        message=message,
+        from_email=from_email,
+        recipient_list=recipient_list,
+        connection=connection,
+        fail_silently=False,
+    )
 
 
 def get_tokens_for_user(user):
@@ -186,7 +246,7 @@ def current_user_view(request):
 @permission_classes([IsAuthenticated])
 def change_password_view(request):
     """
-    Change user password
+    Change user password (deprecated - use OTP method)
     POST /api/auth/change-password/
     """
     serializer = ChangePasswordSerializer(data=request.data)
@@ -206,6 +266,124 @@ def change_password_view(request):
 
     return Response({
         'message': 'Password changed successfully'
+    })
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def request_password_change_otp(request):
+    """
+    Request OTP for password change
+    POST /api/auth/request-password-change-otp/
+    Body: {"email": "user@example.com"}
+    """
+    from django.utils import timezone
+    from datetime import timedelta
+    from .models import OTPToken
+
+    email = request.data.get('email')
+
+    if not email:
+        return Response({
+            'error': 'Email is required'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    # Verify email belongs to current user
+    if request.user.email != email:
+        return Response({
+            'error': 'Bu email adresinize kayıtlı değil'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    # Generate OTP
+    otp_code = OTPToken.generate_otp()
+    expires_at = timezone.now() + timedelta(minutes=10)
+
+    # Save OTP
+    OTPToken.objects.create(
+        user=request.user,
+        otp_code=otp_code,
+        expires_at=expires_at
+    )
+
+    # Send email
+    try:
+        send_email_with_settings(
+            subject='Şifre Değiştirme OTP Kodu - MegaYapı',
+            message=f'''
+Merhaba {request.user.username},
+
+Şifre değiştirme talebiniz için doğrulama kodunuz:
+
+{otp_code}
+
+Bu kod 10 dakika geçerlidir.
+
+Eğer bu isteği siz yapmadıysanız, bu e-postayı görmezden gelebilirsiniz.
+
+Saygılarımızla,
+MegaYapı Ekibi
+            ''',
+            recipient_list=[email],
+        )
+
+        return Response({
+            'message': f'OTP kodu {email} adresine gönderildi',
+            'otp_code': otp_code  # Development only - remove in production
+        })
+
+    except Exception as e:
+        return Response({
+            'error': f'Email gönderilemedi: {str(e)}'
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def change_password_with_otp(request):
+    """
+    Change password using OTP verification
+    POST /api/auth/change-password-with-otp/
+    Body: {"otp_code": "123456", "new_password": "..."}
+    """
+    from django.utils import timezone
+    from .models import OTPToken
+
+    otp_code = request.data.get('otp_code')
+    new_password = request.data.get('new_password')
+
+    if not otp_code or not new_password:
+        return Response({
+            'error': 'OTP kodu ve yeni şifre gereklidir'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        otp_token = OTPToken.objects.get(
+            user=request.user,
+            otp_code=otp_code,
+            is_used=False
+        )
+    except OTPToken.DoesNotExist:
+        return Response({
+            'error': 'Geçersiz veya kullanılmış OTP kodu'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    # Check if OTP is expired
+    if otp_token.expires_at < timezone.now():
+        return Response({
+            'error': 'OTP kodu süresi dolmuş'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    # Change password
+    user = request.user
+    user.set_password(new_password)
+    user.save()
+
+    # Mark OTP as used
+    otp_token.is_used = True
+    otp_token.save()
+
+    return Response({
+        'message': 'Şifreniz başarıyla değiştirildi'
     })
 
 
@@ -290,31 +468,64 @@ class LoginHistoryViewSet(viewsets.ReadOnlyModelViewSet):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+def get_email_from_username_view(request):
+    """
+    Get user's email from username
+    POST /api/auth/get-email-from-username/
+    Body: {"username": "superadmin"}
+    Returns: {"email": "user@example.com"} or {"error": "User not found"}
+    """
+    username = request.data.get('username')
+
+    if not username:
+        return Response({
+            'error': 'Kullanıcı adı gereklidir'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        user = User.objects.get(username=username)
+        return Response({
+            'email': user.email,
+            'username': user.username
+        })
+    except User.DoesNotExist:
+        return Response({
+            'error': 'Bu kullanıcı adı sistemde bulunamadı'
+        }, status=status.HTTP_404_NOT_FOUND)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
 def forgot_password_view(request):
     """
     Initiate password reset process
     POST /api/auth/forgot-password/
-    Body: {"email": "user@example.com"}
+    Body: {"username": "admin", "email": "user@example.com"}
     """
-    from django.core.mail import send_mail
     from django.utils import timezone
     from datetime import timedelta
     from .models import PasswordResetToken
 
+    username = request.data.get('username')
     email = request.data.get('email')
 
-    if not email:
+    if not username or not email:
         return Response({
-            'error': 'Email is required'
+            'error': 'Username and email are required'
         }, status=status.HTTP_400_BAD_REQUEST)
 
     try:
-        user = User.objects.get(email=email)
-    except User.DoesNotExist:
-        # Don't reveal that user doesn't exist
+        # SECURITY: Find user by username AND email to prevent wrong user password reset
+        user = User.objects.filter(username=username, email=email).first()
+        if not user:
+            # Don't reveal that user doesn't exist
+            return Response({
+                'message': 'If this user exists, a password reset link has been sent'
+            })
+    except Exception as e:
         return Response({
-            'message': 'If this email exists, a password reset link has been sent'
-        })
+            'error': f'Hata oluştu: {str(e)}'
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # Generate token
     token = PasswordResetToken.generate_token()
@@ -328,28 +539,53 @@ def forgot_password_view(request):
     )
 
     # Send email
-    reset_url = f"http://localhost:5173/reset-password/{token}"
+    reset_url = f"http://localhost:5174/reset-password/{token}"
 
+    # Get user's full name
+    user_full_name = f"{user.first_name} {user.last_name}".strip() if (user.first_name or user.last_name) else user.username
+
+    # Get email template from database
     try:
-        send_mail(
-            subject='Şifre Sıfırlama - MegaYapı',
-            message=f'''
-Merhaba {user.username},
+        from apps.metadata.models import SMTPSettings
+        smtp_settings = SMTPSettings.load()
+        email_template = smtp_settings.password_reset_template if smtp_settings and smtp_settings.password_reset_template else f'''Merhaba {{user_full_name}},
 
 Şifrenizi sıfırlamak için aşağıdaki bağlantıya tıklayın:
 
-{reset_url}
+{{reset_url}}
 
 Bu bağlantı 24 saat geçerlidir.
 
 Eğer bu isteği siz yapmadıysanız, bu e-postayı görmezden gelebilirsiniz.
 
 Saygılarımızla,
-MegaYapı Ekibi
-            ''',
-            from_email='noreply@megayapi.com',
+Software Structure Ekibi'''
+    except:
+        # Fallback template if database is not available
+        email_template = f'''Merhaba {{user_full_name}},
+
+Şifrenizi sıfırlamak için aşağıdaki bağlantıya tıklayın:
+
+{{reset_url}}
+
+Bu bağlantı 24 saat geçerlidir.
+
+Eğer bu isteği siz yapmadıysanız, bu e-postayı görmezden gelebilirsiniz.
+
+Saygılarımızla,
+Software Structure Ekibi'''
+
+    # Format template with user data
+    email_message = email_template.format(
+        user_full_name=user_full_name,
+        reset_url=reset_url
+    )
+
+    try:
+        send_email_with_settings(
+            subject='Şifre Sıfırlama - Software Structure',
+            message=email_message,
             recipient_list=[email],
-            fail_silently=False,
         )
 
         return Response({
@@ -475,23 +711,164 @@ class UserManagementViewSet(viewsets.ModelViewSet):
             status=status.HTTP_201_CREATED
         )
 
-    @action(detail=True, methods=['post'])
-    def reset_user_password(self, request, pk=None):
-        """Admin can reset user password"""
-        user = self.get_object()
-        new_password = request.data.get('new_password')
+    def update(self, request, *args, **kwargs):
+        """Update user with superuser protection"""
+        import logging
+        logger = logging.getLogger(__name__)
 
-        if not new_password:
+        partial = kwargs.pop('partial', False)
+        user = self.get_object()
+
+        # Check if trying to remove superuser status
+        if user.is_superuser and 'is_superuser' in request.data:
+            new_is_superuser = request.data.get('is_superuser')
+
+            # If trying to remove superuser status
+            if not new_is_superuser:
+                # Count remaining superusers
+                superuser_count = User.objects.filter(is_superuser=True).count()
+                if superuser_count <= 1:
+                    logger.warning(f"Prevented removal of superuser status from last superuser: {user.username}")
+                    return Response({
+                        'error': 'Sistemde en az bir Süper Admin bulunmalıdır. Son Süper Admin\'in yetkisi kaldırılamaz.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Check if non-superuser is trying to modify superuser fields
+        if not request.user.is_superuser:
+            if 'is_superuser' in request.data or 'is_staff' in request.data:
+                return Response({
+                    'error': 'Sadece Süper Admin, Staff ve Süper Admin yetkilerini değiştirebilir'
+                }, status=status.HTTP_403_FORBIDDEN)
+
+        serializer = self.get_serializer(user, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+
+        return Response(serializer.data)
+
+    def partial_update(self, request, *args, **kwargs):
+        """Partial update with same protections"""
+        kwargs['partial'] = True
+        return self.update(request, *args, **kwargs)
+
+    @action(detail=True, methods=['post'])
+    def send_password_reset_email(self, request, pk=None):
+        """Superadmin can send password reset email to user"""
+        # Only superusers can send password reset emails
+        if not request.user.is_superuser:
             return Response({
-                'error': 'New password is required'
+                'error': 'Sadece Süper Admin şifre sıfırlama linki gönderebilir'
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        user = self.get_object()
+
+        if not user.email:
+            return Response({
+                'error': 'Kullanıcının email adresi tanımlı değil'
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        user.set_password(new_password)
-        user.save()
+        # Generate password reset token
+        from django.utils import timezone
+        from datetime import timedelta
+        from .models import PasswordResetToken
 
-        return Response({
-            'message': f'Password reset for user {user.username}'
-        })
+        token = PasswordResetToken.generate_token()
+        expires_at = timezone.now() + timedelta(hours=24)
+
+        # Save token
+        PasswordResetToken.objects.create(
+            user=user,
+            token=token,
+            expires_at=expires_at
+        )
+
+        # Send email
+        reset_url = f"http://localhost:5174/reset-password/{token}"
+
+        try:
+            send_email_with_settings(
+                subject='Şifre Sıfırlama - MegaYapı',
+                message=f'''
+Merhaba {user.username},
+
+Sistem yöneticisi hesabınız için şifre sıfırlama isteği oluşturdu.
+
+Şifrenizi sıfırlamak için aşağıdaki bağlantıya tıklayın:
+
+{reset_url}
+
+Bu bağlantı 24 saat geçerlidir.
+
+Eğer bu isteği siz yapmadıysanız, bu e-postayı görmezden gelebilirsiniz.
+
+Saygılarımızla,
+MegaYapı Ekibi
+                ''',
+                recipient_list=[user.email],
+            )
+
+            return Response({
+                'message': f'Şifre sıfırlama linki {user.email} adresine gönderildi',
+                'token': token  # Development only
+            })
+
+        except Exception as e:
+            return Response({
+                'error': f'Email gönderilemedi: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    def destroy(self, request, *args, **kwargs):
+        """Delete a user with proper error handling"""
+        import logging
+        logger = logging.getLogger(__name__)
+
+        try:
+            user = self.get_object()
+            username = user.username
+
+            # Log the deletion attempt
+            logger.info(f"User {request.user.username} (ID: {request.user.id}) attempting to delete user {username} (ID: {user.id})")
+
+            # Prevent self-deletion
+            if user.id == request.user.id:
+                logger.warning(f"Prevented self-deletion attempt by user {username}")
+                return Response({
+                    'error': 'Kendi hesabınızı silemezsiniz'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Only superusers can delete other superusers
+            if user.is_superuser and not request.user.is_superuser:
+                return Response({
+                    'error': 'Sadece Süper Admin başka bir Süper Admin\'i silebilir'
+                }, status=status.HTTP_403_FORBIDDEN)
+
+            # Prevent deletion of the last superuser
+            if user.is_superuser:
+                superuser_count = User.objects.filter(is_superuser=True).count()
+                if superuser_count <= 1:
+                    logger.warning(f"Prevented deletion of last superuser: {username}")
+                    return Response({
+                        'error': 'Sistemde en az bir Süper Admin bulunmalıdır. Son Süper Admin silinemez.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Log what will be deleted
+            logger.info(f"Deleting user {username} (ID: {user.id})")
+
+            # Delete the user (cascades will handle related objects)
+            user.delete()
+
+            logger.info(f"Successfully deleted user {username}")
+
+            return Response(
+                {'message': f'User {username} deleted successfully'},
+                status=status.HTTP_204_NO_CONTENT
+            )
+
+        except Exception as e:
+            logger.error(f"Error deleting user: {str(e)}", exc_info=True)
+            return Response({
+                'error': f'Failed to delete user: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 # ============================================================================
@@ -569,6 +946,7 @@ class RoleManagementViewSet(viewsets.ModelViewSet):
             can_manage_reports=system_permissions.get('can_manage_reports', False),
             can_manage_matchings=system_permissions.get('can_manage_matchings', False),
             can_export_data=system_permissions.get('can_export_data', False),
+            show_module_categories=system_permissions.get('show_module_categories', True),
         )
 
         # Create page permissions if provided

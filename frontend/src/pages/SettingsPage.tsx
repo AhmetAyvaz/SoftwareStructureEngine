@@ -40,7 +40,7 @@ export default function SettingsPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-gray-800">Metadata Yönetimi</h2>
+          <h2 className="text-2xl font-bold text-gray-800">Sayfa Yönetimi</h2>
           <p className="text-gray-600 mt-2">
             Tablolar, sütunlar ve butonları yönetin
           </p>

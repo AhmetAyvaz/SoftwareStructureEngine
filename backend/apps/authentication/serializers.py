@@ -44,6 +44,7 @@ class RoleExtendedSerializer(serializers.ModelSerializer):
             'can_manage_reports',
             'can_manage_matchings',
             'can_export_data',
+            'show_module_categories',
             'created_at',
             'updated_at'
         ]
@@ -171,6 +172,7 @@ class UserSerializer(serializers.ModelSerializer):
     """Serializer for user with profile"""
     profile = UserProfileSerializer(read_only=True)
     groups = GroupSerializer(many=True, read_only=True)
+    role = serializers.SerializerMethodField()  # Primary role for sidebar settings
     group_ids = serializers.ListField(
         child=serializers.IntegerField(),
         write_only=True,
@@ -194,6 +196,7 @@ class UserSerializer(serializers.ModelSerializer):
             'date_joined',
             'profile',
             'groups',
+            'role',
             'group_ids',
             'password',
             'permissions'
@@ -201,6 +204,13 @@ class UserSerializer(serializers.ModelSerializer):
         extra_kwargs = {
             'password': {'write_only': True}
         }
+
+    def get_role(self, obj):
+        """Get primary role (first group) for sidebar settings"""
+        first_group = obj.groups.first()
+        if first_group:
+            return GroupSerializer(first_group).data
+        return None
 
     def get_permissions(self, obj):
         """Get aggregated permissions from all user's groups"""

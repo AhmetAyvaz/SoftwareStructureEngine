@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react';
 import { Table, Eye, Columns, MousePointerClick, ExternalLink, Trash2, Edit } from 'lucide-react';
 import DatabaseSchemaBuilder from './DatabaseSchemaBuilder';
 import TableDisplayName from '../shared/TableDisplayName';
+import { renderIcon } from '@/utils/getIconComponent';
 
 interface TableMetadata {
   id: number;
@@ -121,7 +122,9 @@ export default function TableList({ filter = 'all' }: TableListProps) {
           >
             <div className="flex items-start justify-between mb-3">
               <div className="flex items-center gap-2">
-                {table.icon && <span className="text-2xl">{table.icon}</span>}
+                <div className="text-blue-600">
+                  {renderIcon(table.icon, "w-8 h-8")}
+                </div>
                 <div>
                   <h4 className="font-semibold text-gray-800">
                     <TableDisplayName

@@ -100,6 +100,98 @@ def kayit_reddet(row_id, request_data, db_alias='default'):
         }
 
 
+def save_dialog_record(row_id, request_data, db_alias='default'):
+    """
+    Dialog Kaydet butonu - Additional operations after save
+    (Column mappings already handled by execute_button)
+    """
+    print(f"📝 save_dialog_record called for row_id: {row_id}")
+
+    # You can add custom logic here after the record is saved
+    # For example: send notification, log action, trigger workflow, etc.
+
+    return {
+        'status': 'success',
+        'message': 'Kayıt başarıyla kaydedildi',
+        'data': {'row_id': row_id}
+    }
+
+
+def delete_dialog_record(row_id, request_data, db_alias='default'):
+    """
+    Dialog Sil butonu - Delete record
+    (Column mappings already handled by execute_button)
+    """
+    from django.db import connections
+    from apps.metadata.models import RowMetadata
+
+    print(f"🗑️ delete_dialog_record called for row_id: {row_id}")
+
+    # Get table name from request_data
+    table_name = request_data.get('params', {}).get('table_name')
+
+    if not table_name:
+        print(f"⚠️  Warning: table_name not provided in request_data")
+        # Try to infer from button/dialog context if available
+        # For now, we'll just skip the delete
+        return {
+            'status': 'error',
+            'message': 'Table name not provided',
+            'data': {'row_id': row_id}
+        }
+
+    try:
+        # 1. Delete from actual database table
+        with connections[db_alias].cursor() as cursor:
+            query = f"DELETE FROM {table_name} WHERE id = %s"
+            cursor.execute(query, [row_id])
+            rows_deleted = cursor.rowcount
+            print(f"   ✅ Deleted {rows_deleted} row(s) from {table_name}")
+
+        # 2. Clean up RowMetadata for this record
+        # Check both the table itself and any parent/child relationships
+        deleted_metadata_count = RowMetadata.objects.filter(
+            table_name=table_name,
+            row_id=row_id
+        ).delete()[0]
+
+        if deleted_metadata_count > 0:
+            print(f"   ✅ Cleaned up {deleted_metadata_count} RowMetadata record(s)")
+
+        # Also check for child table metadata (e.g., atama_i_slemleri for records)
+        # This handles cases where metadata is stored with a different table name
+        from apps.metadata.models import TableMetadata
+        try:
+            table_meta = TableMetadata.objects.get(table_name=table_name)
+            # Find child tables that use this table as parent
+            child_tables = TableMetadata.objects.filter(parent_table=table_meta)
+            for child_table in child_tables:
+                child_deleted = RowMetadata.objects.filter(
+                    table_name=child_table.table_name,
+                    row_id=row_id
+                ).delete()[0]
+                if child_deleted > 0:
+                    print(f"   ✅ Cleaned up {child_deleted} RowMetadata from child table {child_table.table_name}")
+        except TableMetadata.DoesNotExist:
+            pass  # Table metadata not found, skip child cleanup
+
+        return {
+            'status': 'success',
+            'message': 'Kayıt ve ilgili metadata başarıyla silindi',
+            'data': {'row_id': row_id, 'rows_deleted': rows_deleted}
+        }
+
+    except Exception as e:
+        print(f"   ❌ Error deleting record: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        return {
+            'status': 'error',
+            'message': f'Silme işlemi başarısız: {str(e)}',
+            'data': {'row_id': row_id}
+        }
+
+
 def pdf_olustur(row_id, request_data, db_alias='default'):
     """
     Generate PDF for a single row - Uses metadata export system

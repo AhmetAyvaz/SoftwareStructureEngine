@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react';
 import { MousePointerClick, Edit, Trash2, Table, X } from 'lucide-react';
 import CreateButtonForm from './CreateButtonForm';
 import TableDisplayName from '../shared/TableDisplayName';
+import { renderIcon } from '@/utils/getIconComponent';
 
 interface ButtonMetadata {
   id: number;
@@ -188,12 +189,12 @@ export default function ButtonList({ filterType = 'page' }: ButtonListProps) {
             <div className="mb-3">
               <button
                 className={`
-                  w-full px-3 py-2 rounded-lg border text-sm font-medium
+                  w-full px-3 py-2 rounded-lg border text-sm font-medium flex items-center justify-center gap-2
                   ${buttonStyleColors[button.button_style] || buttonStyleColors.primary}
                 `}
                 disabled
               >
-                {button.icon && <span className="mr-2">{button.icon}</span>}
+                {renderIcon(button.icon, "w-4 h-4")}
                 {button.display_text}
               </button>
             </div>

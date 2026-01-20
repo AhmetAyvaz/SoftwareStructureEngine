@@ -11,6 +11,9 @@ interface CustomizationSettings {
   app_subtitle: string;
   version_text: string;
   footer_text: string;
+  browser_title: string;
+  login_title: string;
+  login_subtitle: string;
   updated_at: string;
 }
 
@@ -52,6 +55,9 @@ export default function CustomizationForm() {
           app_subtitle: settings.app_subtitle,
           version_text: settings.version_text,
           footer_text: settings.footer_text,
+          browser_title: settings.browser_title,
+          login_title: settings.login_title,
+          login_subtitle: settings.login_subtitle,
         }),
       });
 
@@ -76,6 +82,9 @@ export default function CustomizationForm() {
         app_subtitle: 'Dynamic Application Engine',
         version_text: 'v1.0.0 Beta',
         footer_text: 'Metadata Engine',
+        browser_title: 'MegaYapı',
+        login_title: 'MegaYapı',
+        login_subtitle: 'Hoş Geldiniz',
       });
     }
   };
@@ -170,6 +179,57 @@ export default function CustomizationForm() {
           />
           <p className="text-xs text-gray-500 mt-1">
             Sidebar altındaki ikinci satır metni
+          </p>
+        </div>
+
+        {/* Browser Title */}
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Pencere Başlığı (Browser Tab)
+          </label>
+          <input
+            type="text"
+            value={settings.browser_title}
+            onChange={(e) => setSettings({ ...settings, browser_title: e.target.value })}
+            className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            placeholder="MegaYapı"
+          />
+          <p className="text-xs text-gray-500 mt-1">
+            Tarayıcı sekmesinde görünen başlık
+          </p>
+        </div>
+
+        {/* Login Title */}
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Giriş Sayfası Başlığı
+          </label>
+          <input
+            type="text"
+            value={settings.login_title}
+            onChange={(e) => setSettings({ ...settings, login_title: e.target.value })}
+            className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            placeholder="MegaYapı"
+          />
+          <p className="text-xs text-gray-500 mt-1">
+            Giriş ekranında gösterilen ana başlık
+          </p>
+        </div>
+
+        {/* Login Subtitle */}
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Giriş Sayfası Alt Başlığı
+          </label>
+          <input
+            type="text"
+            value={settings.login_subtitle}
+            onChange={(e) => setSettings({ ...settings, login_subtitle: e.target.value })}
+            className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            placeholder="Hoş Geldiniz"
+          />
+          <p className="text-xs text-gray-500 mt-1">
+            Giriş ekranında gösterilen karşılama mesajı
           </p>
         </div>
 

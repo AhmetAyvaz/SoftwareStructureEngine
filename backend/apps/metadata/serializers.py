@@ -8,7 +8,8 @@ from .models import (
     FieldMetadata, SharedTableGroup, ColumnOverride, ReportMetadata, ReportJoin, ReportParameter,
     SMTPSettings, EmailTemplate, EmailLog, IntegrationConfig, IntegrationRule, IntegrationLog,
     DialogRecordMatch, TableMatchingConfig, TableMatchingRule, TableMatchingLog, IntegrationQueue,
-    PopupMetadata, PopupHistory, TriggerConfig, TriggerConditionGroup, TriggerCondition, TriggerAction, TriggerLog
+    PopupMetadata, PopupHistory, TriggerConfig, TriggerConditionGroup, TriggerCondition, TriggerAction, TriggerLog,
+    PDFTemplate
 )
 
 
@@ -173,6 +174,34 @@ class ButtonMetadataSerializer(serializers.ModelSerializer):
             return obj.table.table_name
         return None
 
+    def to_representation(self, instance):
+        """Custom representation to ensure button_action_types is populated correctly"""
+        data = super().to_representation(instance)
+
+        # If button_action_types is empty or None but function_name exists, default to ['default']
+        if (not data.get('button_action_types') or data.get('button_action_types') == []) and data.get('function_name'):
+            # Check if function_name is a system function
+            system_functions = ['system_change_status', 'system_confirm_dropdown', 'system_open_dialog', 'system_open_pdf', 'system_delete_record']
+            if data.get('function_name') in system_functions:
+                # Extract action type from system function name
+                action_map = {
+                    'system_change_status': 'change_status',
+                    'system_confirm_dropdown': 'confirm_dropdown',
+                    'system_open_dialog': 'open_dialog',
+                    'system_open_pdf': 'open_pdf',
+                    'system_delete_record': 'delete_record'
+                }
+                data['button_action_types'] = [action_map.get(data.get('function_name'), 'default')]
+            else:
+                # Custom function, set default
+                data['button_action_types'] = ['default']
+
+        # Backward compatibility: if button_action_types is still empty, check old button_action_type
+        if (not data.get('button_action_types') or data.get('button_action_types') == []) and data.get('button_action_type'):
+            data['button_action_types'] = [data.get('button_action_type')]
+
+        return data
+
     class Meta:
         model = ButtonMetadata
         fields = [
@@ -222,7 +251,13 @@ class ButtonMetadataSerializer(serializers.ModelSerializer):
             # Delete operation fields
             'delete_mode',
             'snapshot_target_table',
-            'snapshot_columns'
+            'snapshot_columns',
+            # New fields for auto-created dialog buttons
+            'related_dialog',
+            'action_type',
+            'icon_class',
+            'show_in_detail_row',
+            'show_in_table_header'
         ]
 
 
@@ -724,7 +759,10 @@ class AppCustomizationSerializer(serializers.ModelSerializer):
     """Serializer for app customization settings"""
     class Meta:
         model = AppCustomization
-        fields = ['id', 'app_name', 'app_subtitle', 'version_text', 'footer_text', 'updated_at']
+        fields = [
+            'id', 'app_name', 'app_subtitle', 'version_text', 'footer_text',
+            'browser_title', 'login_title', 'login_subtitle', 'updated_at'
+        ]
         read_only_fields = ['id', 'updated_at']
 
 
@@ -928,6 +966,7 @@ class SMTPSettingsSerializer(serializers.ModelSerializer):
             "from_email",
             "from_name",
             "is_active",
+            "password_reset_template",
             "created_at",
             "updated_at"
         ]
@@ -1455,10 +1494,19 @@ class PopupMetadataListSerializer(serializers.ModelSerializer):
 
 class PopupHistorySerializer(serializers.ModelSerializer):
     """Serializer for popup history"""
-    popup_title = serializers.CharField(source='popup.display_title', read_only=True)
-    popup_name = serializers.CharField(source='popup.popup_name', read_only=True)
-    username = serializers.CharField(source='user.username', read_only=True)
+    popup_title = serializers.SerializerMethodField()
+    popup_name = serializers.SerializerMethodField()
+    username = serializers.SerializerMethodField()
     status_display = serializers.CharField(source='get_status_display', read_only=True)
+
+    def get_popup_title(self, obj):
+        return obj.popup.display_title if obj.popup else None
+
+    def get_popup_name(self, obj):
+        return obj.popup.popup_name if obj.popup else None
+
+    def get_username(self, obj):
+        return obj.user.username if obj.user else None
 
     class Meta:
         model = PopupHistory
@@ -1817,3 +1865,20 @@ class TriggerConfigCreateSerializer(serializers.ModelSerializer):
 
         return instance
 
+
+
+class PDFTemplateSerializer(serializers.ModelSerializer):
+    """Serializer for PDF Template"""
+    created_by_username = serializers.SerializerMethodField()
+    tables_count = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = PDFTemplate
+        fields = '__all__'
+        read_only_fields = ['created_at', 'updated_at', 'created_by']
+    
+    def get_created_by_username(self, obj):
+        return obj.created_by.username if obj.created_by else None
+    
+    def get_tables_count(self, obj):
+        return obj.tables.count()

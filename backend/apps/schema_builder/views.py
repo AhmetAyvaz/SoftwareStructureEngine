@@ -8,15 +8,15 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from django.db import connections, transaction
 from apps.metadata.models import TableMetadata, ColumnMetadata
-import sqlite3
 
 
+# PostgreSQL compatible data type mapping
 DATA_TYPE_SQL_MAP = {
     'string': 'TEXT',
     'number': 'INTEGER',
     'boolean': 'BOOLEAN',
     'date': 'DATE',
-    'datetime': 'TIMESTAMP',
+    'datetime': 'TIMESTAMP WITH TIME ZONE',
     'email': 'TEXT',
     'phone': 'TEXT',
     'url': 'TEXT',
@@ -168,7 +168,7 @@ def create_table_with_metadata(request):
 
         create_sql = f"""
         CREATE TABLE IF NOT EXISTS {table_name} (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             {', '.join(column_defs)},
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )

@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { Database, Loader2, AlertCircle } from 'lucide-react';
 import apiClient from '@/services/api';
 import type { TableMetadata } from '@/types';
+import { renderIcon } from '@/utils/getIconComponent';
 
 export default function TablesListPage() {
   const { data: tables, isLoading, error } = useQuery({
@@ -86,7 +87,9 @@ function TableCard({ table }: { table: TableMetadata }) {
     >
       <div className="p-6">
         <div className="flex items-start justify-between mb-4">
-          <div className="text-4xl">{table.icon || '📋'}</div>
+          <div className="text-blue-600">
+            {renderIcon(table.icon, "w-10 h-10")}
+          </div>
           <div className="text-xs px-2 py-1 bg-gray-100 rounded">
             {table.database_alias || 'default'}
           </div>

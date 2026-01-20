@@ -151,6 +151,53 @@ class PasswordResetToken(models.Model):
         return secrets.token_urlsafe(32)
 
 
+class OTPToken(models.Model):
+    """
+    OTP (One-Time Password) tokens for secure password change
+    Users receive a 6-digit code via email to verify password changes
+    """
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='otp_tokens',
+        verbose_name=_("User")
+    )
+
+    otp_code = models.CharField(
+        max_length=6,
+        verbose_name=_("OTP Code")
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name=_("Created At")
+    )
+
+    expires_at = models.DateTimeField(
+        verbose_name=_("Expires At")
+    )
+
+    is_used = models.BooleanField(
+        default=False,
+        verbose_name=_("Is Used")
+    )
+
+    class Meta:
+        db_table = 'otp_tokens'
+        verbose_name = _("OTP Token")
+        verbose_name_plural = _("OTP Tokens")
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.user.username} - {self.otp_code}"
+
+    @staticmethod
+    def generate_otp():
+        """Generate a random 6-digit OTP code"""
+        import random
+        return ''.join([str(random.randint(0, 9)) for _ in range(6)])
+
+
 class RoleExtended(models.Model):
     """
     Extended role information for Django Groups
@@ -233,6 +280,13 @@ class RoleExtended(models.Model):
         default=False,
         verbose_name=_("Can Export Data"),
         help_text=_("Can export data to PDF/Excel")
+    )
+
+    # UI Preferences
+    show_module_categories = models.BooleanField(
+        default=True,
+        verbose_name=_("Show Module Categories"),
+        help_text=_("Show sidebar menu with collapsible categories (Yönetim, Sistem, Sayfalarım). If disabled, shows flat list.")
     )
 
     created_at = models.DateTimeField(auto_now_add=True)

@@ -3,7 +3,7 @@
  */
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Settings, Mail, CheckCircle, Send, Clock, History, Trash2, X, Calendar, Users, FileText, Upload, Eye, Power, AlertCircle } from 'lucide-react';
+import { Settings, Mail, CheckCircle, Send, Clock, History, Trash2, X, Calendar, Users, FileText, Upload, Eye, Power, AlertCircle, Key } from 'lucide-react';
 
 export default function ConfigurationsPage() {
   const [activeTab, setActiveTab] = useState('smtp');
@@ -12,10 +12,10 @@ export default function ConfigurationsPage() {
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
-          <Settings className="w-7 h-7" />
-          Yapılandırmalar
+          <Mail className="w-7 h-7" />
+          Mail Yönetimi
         </h2>
-        <p className="text-gray-600 mt-2">Sistem ayarları ve yapılandırmalar</p>
+        <p className="text-gray-600 mt-2">E-posta ayarları ve yapılandırmalar</p>
       </div>
 
       {/* Tabs */}
@@ -44,12 +44,24 @@ export default function ConfigurationsPage() {
               <Send className="w-4 h-4" />
               Mail Gönder
             </button>
+            <button
+              onClick={() => setActiveTab('template')}
+              className={`px-6 py-4 text-sm font-medium border-b-2 flex items-center gap-2 ${
+                activeTab === 'template'
+                  ? 'border-indigo-500 text-indigo-600'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+              }`}
+            >
+              <Key className="w-4 h-4" />
+              Şifre Sıfırlama Metni
+            </button>
           </nav>
         </div>
 
         <div className="p-6">
           {activeTab === 'smtp' && <SMTPSettingsTab />}
           {activeTab === 'email' && <EmailSendTab />}
+          {activeTab === 'template' && <PasswordResetTemplateTab />}
         </div>
       </div>
     </div>
@@ -637,6 +649,144 @@ function EmailSendTab() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// Password Reset Template Tab
+function PasswordResetTemplateTab() {
+  const queryClient = useQueryClient();
+
+  const { data: settings, isLoading } = useQuery({
+    queryKey: ['smtp-settings'],
+    queryFn: async () => {
+      const response = await fetch('/api/metadata/smtp-settings/');
+      if (!response.ok) throw new Error('Failed to fetch SMTP settings');
+      const data = await response.json();
+      return data[0] || data;
+    }
+  });
+
+  const [template, setTemplate] = useState('');
+
+  React.useEffect(() => {
+    if (settings?.password_reset_template) {
+      setTemplate(settings.password_reset_template);
+    }
+  }, [settings]);
+
+  const updateMutation = useMutation({
+    mutationFn: async (templateData: string) => {
+      const response = await fetch(`/api/metadata/smtp-settings/1/`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password_reset_template: templateData })
+      });
+      if (!response.ok) throw new Error('Failed to update template');
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['smtp-settings'] });
+      alert('Şifre sıfırlama metni kaydedildi!');
+    },
+    onError: (error) => {
+      alert(`Hata: ${error.message}`);
+    }
+  });
+
+  const handleSave = () => {
+    updateMutation.mutate(template);
+  };
+
+  const handleReset = () => {
+    const defaultTemplate = `Merhaba {user_full_name},
+
+Şifrenizi sıfırlamak için aşağıdaki bağlantıya tıklayın:
+
+{reset_url}
+
+Bu bağlantı 24 saat geçerlidir.
+
+Eğer bu isteği siz yapmadıysanız, bu e-postayı görmezden gelebilirsiniz.
+
+Saygılarımızla,
+Software Structure Ekibi`;
+    setTemplate(defaultTemplate);
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Info Card */}
+      <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+        <div className="flex items-start gap-3">
+          <AlertCircle className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
+          <div className="text-sm text-blue-800">
+            <p className="font-semibold mb-2">Kullanılabilir Değişkenler:</p>
+            <ul className="space-y-1 list-disc list-inside">
+              <li><code className="bg-blue-100 px-2 py-0.5 rounded">{'{user_full_name}'}</code> - Kullanıcının adı ve soyadı</li>
+              <li><code className="bg-blue-100 px-2 py-0.5 rounded">{'{reset_url}'}</code> - Şifre sıfırlama bağlantısı</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      {/* Template Editor */}
+      <div>
+        <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
+          <FileText className="w-4 h-4" />
+          Email Metni
+        </label>
+        <textarea
+          value={template}
+          onChange={(e) => setTemplate(e.target.value)}
+          rows={15}
+          className="w-full px-4 py-3 border-2 border-indigo-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 font-mono text-sm"
+          placeholder="Email metnini buraya yazın..."
+        />
+        <p className="text-xs text-gray-500 mt-2">
+          Yukarıdaki değişkenleri kullanarak kişiselleştirilmiş email metni oluşturabilirsiniz.
+        </p>
+      </div>
+
+      {/* Action Buttons */}
+      <div className="flex gap-3">
+        <button
+          onClick={handleSave}
+          disabled={updateMutation.isPending}
+          className="px-6 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2 font-medium"
+        >
+          <CheckCircle className="w-5 h-5" />
+          {updateMutation.isPending ? 'Kaydediliyor...' : 'Kaydet'}
+        </button>
+        <button
+          onClick={handleReset}
+          className="px-6 py-3 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 flex items-center gap-2 font-medium"
+        >
+          <History className="w-5 h-5" />
+          Varsayılana Dön
+        </button>
+      </div>
+
+      {/* Preview Section */}
+      <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
+        <h3 className="text-sm font-semibold text-gray-700 mb-3 flex items-center gap-2">
+          <Eye className="w-4 h-4" />
+          Önizleme
+        </h3>
+        <div className="bg-white p-4 rounded border border-gray-300 whitespace-pre-wrap text-sm">
+          {template
+            .replace('{user_full_name}', 'Ahmet Tunahan Ayvaz')
+            .replace('{reset_url}', 'http://localhost:5174/reset-password/EXAMPLE_TOKEN')}
+        </div>
+      </div>
     </div>
   );
 }

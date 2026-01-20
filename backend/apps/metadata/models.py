@@ -183,6 +183,17 @@ class TableMetadata(models.Model):
         help_text=_("Dialogs that use this table as a field/component")
     )
 
+    # PDF Template Configuration
+    pdf_template = models.ForeignKey(
+        'PDFTemplate',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='tables',
+        verbose_name=_("PDF Template"),
+        help_text=_("Custom PDF template for this table (optional)")
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -561,8 +572,10 @@ class ButtonMetadata(models.Model):
         TableMetadata,
         on_delete=models.CASCADE,
         related_name='buttons',
+        null=True,
+        blank=True,
         verbose_name=_("Table"),
-        help_text=_("Positioning table - where the button appears in UI")
+        help_text=_("Positioning table - where the button appears in UI (NULL for dialog buttons)")
     )
 
     data_table = models.ForeignKey(
@@ -882,6 +895,46 @@ class ButtonMetadata(models.Model):
         help_text=_("List of column names to include in snapshot (for snapshot mode)")
     )
 
+    # Dialog Relationship - For auto-created dialog buttons
+    related_dialog = models.ForeignKey(
+        'DialogMetadata',
+        on_delete=models.CASCADE,
+        related_name='auto_buttons',
+        null=True,
+        blank=True,
+        verbose_name=_("Related Dialog"),
+        help_text=_("Dialog that this button belongs to (for auto-created Save/Delete buttons)")
+    )
+
+    # Action Type - New field for button actions
+    action_type = models.CharField(
+        max_length=50,
+        blank=True,
+        null=True,
+        verbose_name=_("Action Type"),
+        help_text=_("Type of action: save_record, delete_record, custom, etc.")
+    )
+
+    icon_class = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        verbose_name=_("Icon Class"),
+        help_text=_("CSS icon class (e.g., 'save', 'trash-2', 'edit')")
+    )
+
+    show_in_detail_row = models.BooleanField(
+        default=True,
+        verbose_name=_("Show in Detail Row"),
+        help_text=_("Show button in table detail/row actions")
+    )
+
+    show_in_table_header = models.BooleanField(
+        default=False,
+        verbose_name=_("Show in Table Header"),
+        help_text=_("Show button in table header (for bulk/general actions)")
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -890,21 +943,38 @@ class ButtonMetadata(models.Model):
         verbose_name = _("Button Metadata")
         verbose_name_plural = _("Button Metadata")
         ordering = ['table', 'order', 'id']
-        unique_together = ['table', 'button_name']
+        # Note: unique_together with nullable field (table) may allow multiple NULL values
+        # For dialog buttons (table=NULL), uniqueness is enforced by button_name + related_dialog
 
     def save(self, *args, **kwargs):
         # Auto-generate ui_id if not set
         if not self.ui_id:
-            self.ui_id = f"BTN_{self.table.table_name}_{self.button_name}"
+            # For dialog buttons (table=NULL), use data_table or DIALOG prefix
+            if self.table:
+                self.ui_id = f"BTN_{self.table.table_name}_{self.button_name}"
+            elif self.data_table:
+                self.ui_id = f"BTN_DIALOG_{self.data_table.table_name}_{self.button_name}"
+            else:
+                self.ui_id = f"BTN_DIALOG_{self.button_name}"
 
         # Auto-generate integration_id if not set
         if not self.integration_id:
-            self.integration_id = f"BTN_{self.table.table_name}_{self.button_name}_{self.button_type}".upper()
+            if self.table:
+                self.integration_id = f"BTN_{self.table.table_name}_{self.button_name}_{self.button_type}".upper()
+            elif self.data_table:
+                self.integration_id = f"BTN_DIALOG_{self.data_table.table_name}_{self.button_name}_{self.button_type}".upper()
+            else:
+                self.integration_id = f"BTN_DIALOG_{self.button_name}_{self.button_type}".upper()
 
         super().save(*args, **kwargs)
 
     def __str__(self):
-        return f"{self.table.table_name}.{self.button_name}"
+        if self.table:
+            return f"{self.table.table_name}.{self.button_name}"
+        elif self.data_table:
+            return f"DIALOG({self.data_table.table_name}).{self.button_name}"
+        else:
+            return f"DIALOG.{self.button_name}"
 
 
 class DialogMetadata(models.Model):
@@ -1103,7 +1173,72 @@ class DialogMetadata(models.Model):
         # Auto-generate integration_id if not set
         if not self.integration_id:
             self.integration_id = f"DLG_{self.dialog_name.upper()}"
+
+        # Save dialog first
         super().save(*args, **kwargs)
+
+        # Auto-create Save and Delete buttons for the dialog
+        self._create_dialog_buttons()
+
+    def _create_dialog_buttons(self):
+        """
+        Automatically create Save and Delete buttons for the dialog.
+        These buttons will appear in the Dialog Buttons tab and can be customized.
+        """
+        # Determine which table to use
+        target_table = self.linked_table or self.table
+
+        if not target_table:
+            # No table linked, skip button creation
+            return
+
+        # Create Save button if it doesn't exist
+        save_button_name = f"save_{self.dialog_name}"
+        if not ButtonMetadata.objects.filter(
+            button_name=save_button_name,
+            table=target_table
+        ).exists():
+            ButtonMetadata.objects.create(
+                table=target_table,
+                data_table=target_table,
+                button_name=save_button_name,
+                display_text="Kaydet",
+                button_type='dialog_button',
+                action_type='save_record',
+                button_style='success',
+                icon_class='save',
+                icon='save',  # Also set icon field
+                function_name='save_dialog_record',  # Required field
+                display_mode='icon_text',
+                show_in_detail_row=False,
+                show_in_table_header=False,
+                order=1,
+                related_dialog=self  # Link to this dialog
+            )
+
+        # Create Delete button if it doesn't exist
+        delete_button_name = f"delete_{self.dialog_name}"
+        if not ButtonMetadata.objects.filter(
+            button_name=delete_button_name,
+            table=target_table
+        ).exists():
+            ButtonMetadata.objects.create(
+                table=target_table,
+                data_table=target_table,
+                button_name=delete_button_name,
+                display_text="Sil",
+                button_type='dialog_button',
+                action_type='delete_record',
+                button_style='danger',
+                icon_class='trash-2',
+                icon='trash-2',  # Also set icon field
+                function_name='delete_dialog_record',  # Required field
+                display_mode='icon_text',
+                show_in_detail_row=False,
+                show_in_table_header=False,
+                order=2,
+                related_dialog=self  # Link to this dialog
+            )
 
     def __str__(self):
         return self.dialog_name
@@ -2187,6 +2322,71 @@ class AppCustomization(models.Model):
         verbose_name=_("Footer Text"),
         help_text=_("Footer text displayed in sidebar")
     )
+    browser_title = models.CharField(
+        max_length=100,
+        default='MegaYapı',
+        verbose_name=_("Browser Title"),
+        help_text=_("Title displayed in browser tab")
+    )
+    login_title = models.CharField(
+        max_length=100,
+        default='MegaYapı',
+        verbose_name=_("Login Page Title"),
+        help_text=_("Main title displayed on login page")
+    )
+    login_subtitle = models.CharField(
+        max_length=200,
+        default='Hoş Geldiniz',
+        verbose_name=_("Login Page Subtitle"),
+        help_text=_("Subtitle displayed on login page")
+    )
+
+    # Email/SMTP Configuration
+    email_backend = models.CharField(
+        max_length=20,
+        choices=[
+            ('console', 'Console (Development - emails printed to terminal)'),
+            ('smtp', 'SMTP (Production - real emails sent)'),
+        ],
+        default='console',
+        verbose_name=_("Email Backend"),
+        help_text=_("Console for development, SMTP for production")
+    )
+    email_host = models.CharField(
+        max_length=200,
+        default='smtp.gmail.com',
+        blank=True,
+        verbose_name=_("SMTP Host"),
+        help_text=_("SMTP server address (e.g., smtp.gmail.com)")
+    )
+    email_port = models.IntegerField(
+        default=587,
+        verbose_name=_("SMTP Port"),
+        help_text=_("SMTP server port (587 for TLS, 465 for SSL)")
+    )
+    email_use_tls = models.BooleanField(
+        default=True,
+        verbose_name=_("Use TLS"),
+        help_text=_("Enable TLS encryption (recommended)")
+    )
+    email_host_user = models.CharField(
+        max_length=200,
+        blank=True,
+        verbose_name=_("SMTP Username"),
+        help_text=_("Email address or username for SMTP authentication")
+    )
+    email_host_password = models.CharField(
+        max_length=200,
+        blank=True,
+        verbose_name=_("SMTP Password"),
+        help_text=_("Password or app-specific password for SMTP authentication")
+    )
+    default_from_email = models.EmailField(
+        default='noreply@megayapi.com',
+        verbose_name=_("Default From Email"),
+        help_text=_("Default sender email address")
+    )
+
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -2964,6 +3164,24 @@ class SMTPSettings(models.Model):
         default=True,
         verbose_name=_("Active"),
         help_text=_("Enable/disable SMTP email sending")
+    )
+
+    password_reset_template = models.TextField(
+        blank=True,
+        default='''Merhaba {user_full_name},
+
+Şifrenizi sıfırlamak için aşağıdaki bağlantıya tıklayın:
+
+{reset_url}
+
+Bu bağlantı 24 saat geçerlidir.
+
+Eğer bu isteği siz yapmadıysanız, bu e-postayı görmezden gelebilirsiniz.
+
+Saygılarımızla,
+Software Structure Ekibi''',
+        verbose_name=_("Password Reset Email Template"),
+        help_text=_("Email template for password reset. Available variables: {user_full_name}, {reset_url}")
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -4945,3 +5163,280 @@ class TriggerRateLimit(models.Model):
 
     def __str__(self):
         return f"{self.config.trigger_name} - {self.window_start} ({self.trigger_count})"
+
+
+class PDFTemplate(models.Model):
+    """
+    PDF Template for customizing PDF exports
+    Stores all styling and configuration for PDF generation
+    """
+    TEMPLATE_TYPES = [
+        ('table_pdf', 'Tablo PDF'),
+        ('report_pdf', 'Rapor PDF'),
+    ]
+    
+    PAGE_SIZES = [
+        ('A4', 'A4'),
+        ('A3', 'A3'),
+        ('LETTER', 'Letter'),
+    ]
+    
+    ORIENTATIONS = [
+        ('portrait', 'Dikey'),
+        ('landscape', 'Yatay'),
+    ]
+    
+    FONT_FAMILIES = [
+        ('DejaVuSans', 'DejaVu Sans'),
+        ('Helvetica', 'Helvetica'),
+        ('Times', 'Times New Roman'),
+        ('Courier', 'Courier'),
+    ]
+    
+    # Basic Info
+    name = models.CharField(
+        max_length=200,
+        verbose_name=_("Template Adı"),
+        help_text=_("Örn: Varsayılan Tablo, Resmi Rapor")
+    )
+    
+    template_type = models.CharField(
+        max_length=20,
+        choices=TEMPLATE_TYPES,
+        default='table_pdf',
+        verbose_name=_("Template Tipi")
+    )
+    
+    is_default = models.BooleanField(
+        default=False,
+        verbose_name=_("Varsayılan Template"),
+        help_text=_("Bu template varsayılan olarak kullanılsın mı?")
+    )
+    
+    # Page Settings
+    page_size = models.CharField(
+        max_length=20,
+        choices=PAGE_SIZES,
+        default='A4',
+        verbose_name=_("Sayfa Boyutu")
+    )
+    
+    orientation = models.CharField(
+        max_length=20,
+        choices=ORIENTATIONS,
+        default='landscape',
+        verbose_name=_("Sayfa Yönü")
+    )
+    
+    margin_top = models.IntegerField(
+        default=30,
+        verbose_name=_("Üst Margin (pt)")
+    )
+    
+    margin_bottom = models.IntegerField(
+        default=18,
+        verbose_name=_("Alt Margin (pt)")
+    )
+    
+    margin_left = models.IntegerField(
+        default=20,
+        verbose_name=_("Sol Margin (pt)")
+    )
+    
+    margin_right = models.IntegerField(
+        default=20,
+        verbose_name=_("Sağ Margin (pt)")
+    )
+    
+    # Header Settings
+    header_enabled = models.BooleanField(
+        default=False,
+        verbose_name=_("Başlık Göster")
+    )
+    
+    header_text = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name=_("Başlık Metni"),
+        help_text=_("Boş bırakılırsa tablo adı kullanılır")
+    )
+    
+    header_font_size = models.IntegerField(
+        default=20,
+        verbose_name=_("Başlık Font Boyutu")
+    )
+    
+    header_color = models.CharField(
+        max_length=7,
+        default='#1a1a1a',
+        verbose_name=_("Başlık Rengi"),
+        help_text=_("Hex renk kodu (örn: #1a1a1a)")
+    )
+    
+    logo_url = models.URLField(
+        blank=True,
+        verbose_name=_("Logo URL"),
+        help_text=_("Logo resmi URL'si")
+    )
+    
+    company_info = models.TextField(
+        blank=True,
+        verbose_name=_("Şirket Bilgileri"),
+        help_text=_("Adres, telefon vb.")
+    )
+    
+    # Table Header Styles
+    table_header_bg_color = models.CharField(
+        max_length=7,
+        default='#4A90E2',
+        verbose_name=_("Tablo Başlık Arkaplan Rengi")
+    )
+    
+    table_header_text_color = models.CharField(
+        max_length=7,
+        default='#FFFFFF',
+        verbose_name=_("Tablo Başlık Metin Rengi")
+    )
+    
+    table_header_font_size = models.IntegerField(
+        default=7,
+        verbose_name=_("Tablo Başlık Font Boyutu")
+    )
+    
+    # Table Data Styles
+    table_data_font_size = models.IntegerField(
+        default=6,
+        verbose_name=_("Tablo Veri Font Boyutu")
+    )
+    
+    table_data_text_color = models.CharField(
+        max_length=7,
+        default='#000000',
+        verbose_name=_("Tablo Veri Metin Rengi")
+    )
+    
+    table_row_bg_color_1 = models.CharField(
+        max_length=7,
+        default='#FFFFFF',
+        verbose_name=_("Satır Arkaplan Rengi 1")
+    )
+    
+    table_row_bg_color_2 = models.CharField(
+        max_length=7,
+        default='#F5F5F5',
+        verbose_name=_("Satır Arkaplan Rengi 2")
+    )
+    
+    table_border_width = models.FloatField(
+        default=0.5,
+        verbose_name=_("Tablo Kenar Kalınlığı")
+    )
+    
+    table_border_color = models.CharField(
+        max_length=7,
+        default='#808080',
+        verbose_name=_("Tablo Kenar Rengi")
+    )
+    
+    table_cell_padding_top = models.IntegerField(
+        default=4,
+        verbose_name=_("Hücre Üst Padding")
+    )
+    
+    table_cell_padding_bottom = models.IntegerField(
+        default=4,
+        verbose_name=_("Hücre Alt Padding")
+    )
+    
+    table_cell_padding_left = models.IntegerField(
+        default=3,
+        verbose_name=_("Hücre Sol Padding")
+    )
+    
+    table_cell_padding_right = models.IntegerField(
+        default=3,
+        verbose_name=_("Hücre Sağ Padding")
+    )
+
+    # Alternating Row Colors
+    table_row_alternating_colors = models.BooleanField(
+        default=True,
+        verbose_name=_("Alternatif Satır Renkleri")
+    )
+
+    table_row_bg_color_1 = models.CharField(
+        max_length=7,
+        default='#FFFFFF',
+        verbose_name=_("1. Satır Arkaplan Rengi")
+    )
+
+    table_row_bg_color_2 = models.CharField(
+        max_length=7,
+        default='#F5F5F5',
+        verbose_name=_("2. Satır Arkaplan Rengi")
+    )
+
+    # Footer Settings
+    footer_enabled = models.BooleanField(
+        default=False,
+        verbose_name=_("Footer Göster")
+    )
+    
+    footer_show_page_number = models.BooleanField(
+        default=True,
+        verbose_name=_("Sayfa Numarası Göster")
+    )
+    
+    footer_show_datetime = models.BooleanField(
+        default=True,
+        verbose_name=_("Tarih/Saat Göster")
+    )
+    
+    footer_custom_text = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name=_("Footer Özel Metin")
+    )
+    
+    footer_font_size = models.IntegerField(
+        default=8,
+        verbose_name=_("Footer Font Boyutu")
+    )
+    
+    # Font Settings
+    font_family = models.CharField(
+        max_length=50,
+        choices=FONT_FAMILIES,
+        default='DejaVuSans',
+        verbose_name=_("Font Ailesi")
+    )
+    
+    # Timestamps
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        verbose_name=_("Oluşturan")
+    )
+    
+    class Meta:
+        db_table = 'pdf_template'
+        verbose_name = _("PDF Template")
+        verbose_name_plural = _("PDF Template'ler")
+        ordering = ['-is_default', 'name']
+    
+    def __str__(self):
+        default_badge = " (Varsayılan)" if self.is_default else ""
+        return f"{self.name}{default_badge}"
+    
+    def save(self, *args, **kwargs):
+        # If this is set as default, unset all other defaults for this type
+        if self.is_default:
+            PDFTemplate.objects.filter(
+                template_type=self.template_type,
+                is_default=True
+            ).exclude(id=self.id).update(is_default=False)
+        super().save(*args, **kwargs)
