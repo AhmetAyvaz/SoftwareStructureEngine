@@ -71,7 +71,7 @@ export function Layout({ children }: LayoutProps) {
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 via-blue-50 to-indigo-50">
       {/* Top Bar */}
-      <TopBar appName={appName} appSubtitle={appSubtitle} />
+      <TopBar appName={appName} appSubtitle={appSubtitle} customization={customization} />
 
       <div className="flex">
         {/* Sidebar */}
@@ -80,6 +80,7 @@ export function Layout({ children }: LayoutProps) {
           versionText={versionText}
           footerText={footerText}
           onWidthChange={handleSidebarWidthChange}
+          customization={customization}
         />
 
         {/* Main Content */}
@@ -100,7 +101,16 @@ export function Layout({ children }: LayoutProps) {
   );
 }
 
-function TopBar({ appName, appSubtitle }: { appName: string; appSubtitle: string }) {
+interface CustomizationData {
+  header_logo_size?: number;
+  header_logo_image?: string | null;
+  sidebar_icon_size?: number;
+  theme_colors?: {
+    header_logo?: { from: string; via?: string; to: string };
+  };
+}
+
+function TopBar({ appName, appSubtitle, customization }: { appName: string; appSubtitle: string; customization?: CustomizationData }) {
   const { logout, user } = useAuth();
   const queryClient = useQueryClient();
   const [showNotifications, setShowNotifications] = useState(false);
@@ -174,10 +184,39 @@ function TopBar({ appName, appSubtitle }: { appName: string; appSubtitle: string
                   repeat: Infinity,
                   ease: "linear"
                 }}
-                className="absolute inset-0 bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 rounded-lg opacity-20 blur-xl"
+                className="absolute inset-0 rounded-lg opacity-20 blur-xl"
+                style={{
+                  background: `linear-gradient(to right, ${customization?.theme_colors?.header_logo?.from || '#3B82F6'}, ${customization?.theme_colors?.header_logo?.via || '#8B5CF6'}, ${customization?.theme_colors?.header_logo?.to || '#EC4899'})`
+                }}
               />
-              <div className="relative bg-gradient-to-br from-blue-600 via-purple-600 to-indigo-600 p-2 rounded-lg shadow-lg">
-                <Zap className="w-5 h-5 text-white" />
+              <div
+                className="relative rounded-lg shadow-lg flex items-center justify-center overflow-hidden"
+                style={{
+                  width: customization?.header_logo_size || 36,
+                  height: customization?.header_logo_size || 36,
+                  background: `linear-gradient(135deg, ${customization?.theme_colors?.header_logo?.from || '#2563EB'}, ${customization?.theme_colors?.header_logo?.via || '#7C3AED'}, ${customization?.theme_colors?.header_logo?.to || '#4F46E5'})`
+                }}
+              >
+                {customization?.header_logo_image ? (
+                  <img
+                    src={customization.header_logo_image}
+                    alt="Logo"
+                    className="object-contain p-1"
+                    style={{
+                      width: (customization?.sidebar_icon_size || 20) + 4,
+                      height: (customization?.sidebar_icon_size || 20) + 4,
+                      filter: 'brightness(0) invert(1)'
+                    }}
+                  />
+                ) : (
+                  <Zap
+                    className="text-white"
+                    style={{
+                      width: customization?.sidebar_icon_size || 20,
+                      height: customization?.sidebar_icon_size || 20
+                    }}
+                  />
+                )}
               </div>
             </div>
 

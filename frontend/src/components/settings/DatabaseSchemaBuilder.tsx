@@ -16,6 +16,11 @@ interface StatusOption {
   blink: boolean;
 }
 
+interface CalculationFormulaItem {
+  column: string;
+  operator?: string;
+}
+
 interface ColumnDefinition {
   column_name: string;
   display_name: string;
@@ -34,6 +39,9 @@ interface ColumnDefinition {
   dropdown_options?: string;
   is_status_column?: boolean;
   status_options?: StatusOption[];
+  // Calculation Column fields
+  is_calculation_column?: boolean;
+  calculation_formula?: CalculationFormulaItem[];
 }
 
 interface TableDefinition {
@@ -228,12 +236,37 @@ export default function DatabaseSchemaBuilder({ onClose, tableId, forceDisplayLo
       const fetchTableData = async () => {
         try {
           const token = localStorage.getItem('access_token');
-          const response = await fetch(`/api/metadata/tables/${tableId}/`, {
-            headers: {
-              'Authorization': `Bearer ${token}`,
-            },
-          });
-          const data = await response.json();
+
+          // Fetch table data and all tables in parallel to resolve parent_table ID
+          const [tableResponse, allTablesResponse] = await Promise.all([
+            fetch(`/api/metadata/tables/${tableId}/`, {
+              headers: { 'Authorization': `Bearer ${token}` },
+            }),
+            fetch('/api/metadata/tables/?display_location=all', {
+              headers: { 'Authorization': `Bearer ${token}` },
+            }),
+          ]);
+
+          const data = await tableResponse.json();
+          const allTables = await allTablesResponse.json();
+
+          // Update parentTables list
+          const parents = Array.isArray(allTables) ? allTables.filter((t: any) => t.is_parent === true) : [];
+          setParentTables(parents);
+
+          // Resolve parent_table ID to table_name
+          let parentTableName = undefined;
+          if (data.parent_table) {
+            if (typeof data.parent_table === 'number') {
+              // parent_table is an ID, find the table_name
+              const parentObj = parents.find((t: any) => t.id === data.parent_table);
+              parentTableName = parentObj?.table_name;
+            } else if (typeof data.parent_table === 'object' && data.parent_table?.table_name) {
+              parentTableName = data.parent_table.table_name;
+            } else {
+              parentTableName = data.parent_table;
+            }
+          }
 
           // Populate tableInfo with existing data
           setTableInfo({
@@ -248,9 +281,10 @@ export default function DatabaseSchemaBuilder({ onClose, tableId, forceDisplayLo
             allow_export_pdf: data.allow_export_pdf !== false,
             allow_export_excel: data.allow_export_excel !== false,
             display_location: forceDisplayLocation || data.display_location || 'page',
+            display_days_limit: data.display_days_limit ?? undefined,
             is_parent: data.is_parent || false,
             is_child: data.is_child || false,
-            parent_table: data.parent_table?.table_name || data.parent_table,
+            parent_table: parentTableName,
             parent_visibility: data.parent_visibility || 'sidebar',
             columns: data.columns || [],
           });
@@ -414,6 +448,9 @@ export default function DatabaseSchemaBuilder({ onClose, tableId, forceDisplayLo
 
     // Prepare payload
     const payload: any = { ...tableInfo };
+
+    // Ensure display_days_limit is sent as null (not undefined) to clear it
+    payload.display_days_limit = tableInfo.display_days_limit ?? null;
 
     // Include parent/child fields
     payload.is_parent = tableInfo.is_parent || false;
@@ -752,23 +789,24 @@ ${columnDefs.join(',\n')},
                   </select>
                 </div>
 
-                {/* Display Days Limit */}
+                {/* Display Days Limit - Checkbox */}
                 <div>
-                  <label className="block text-sm font-medium mb-1">
-                    Kayıt Gösterim Süresi (Gün)
+                  <label className="block text-sm font-medium mb-2">
+                    Kayıt Filtreleme
                   </label>
-                  <input
-                    type="number"
-                    min="1"
-                    placeholder="Boş = Tüm kayıtlar"
-                    value={tableInfo.display_days_limit || ''}
-                    onChange={(e) =>
-                      setTableInfo({ ...tableInfo, display_days_limit: e.target.value ? parseInt(e.target.value) : undefined })
-                    }
-                    className="w-full px-3 py-2 border rounded-lg"
-                  />
-                  <p className="text-xs text-gray-500 mt-1">
-                    Örn: 5 = son 5 gün. Boş = tüm kayıtlar.
+                  <label className="flex items-center gap-2 cursor-pointer mb-2">
+                    <input
+                      type="checkbox"
+                      checked={tableInfo.display_days_limit === 0}
+                      onChange={(e) =>
+                        setTableInfo({ ...tableInfo, display_days_limit: e.target.checked ? 0 : undefined })
+                      }
+                      className="w-4 h-4 text-blue-600 rounded focus:ring-2 focus:ring-blue-500"
+                    />
+                    <span className="text-sm">Sadece Bugünkü Kayıtları Göster</span>
+                  </label>
+                  <p className="text-xs text-gray-500">
+                    Aktif: Sadece bugün girilen kayıtlar listelenir. Pasif: Tüm kayıtlar gösterilir.
                   </p>
                 </div>
 
@@ -1111,6 +1149,7 @@ ${columnDefs.join(',\n')},
                       ...currentColumn,
                       is_dropdown: e.target.checked,
                       is_status_column: e.target.checked ? false : currentColumn.is_status_column,
+                      is_calculation_column: e.target.checked ? false : currentColumn.is_calculation_column,
                     })
                   }
                   className="rounded"
@@ -1146,6 +1185,7 @@ ${columnDefs.join(',\n')},
                       ...currentColumn,
                       is_status_column: e.target.checked,
                       is_dropdown: e.target.checked ? false : currentColumn.is_dropdown,
+                      is_calculation_column: e.target.checked ? false : currentColumn.is_calculation_column,
                       status_options: e.target.checked ? (currentColumn.status_options || [
                         { label: 'Beklemede', color: '#FFA500', blink: false },
                         { label: 'Onaylandı', color: '#4CAF50', blink: false },
@@ -1221,9 +1261,125 @@ ${columnDefs.join(',\n')},
                 </div>
               )}
 
-              {currentColumn.is_dropdown && currentColumn.is_status_column && (
+              {/* Calculation Column - İşlem Kolonu */}
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={currentColumn.is_calculation_column || false}
+                  onChange={(e) =>
+                    setCurrentColumn({
+                      ...currentColumn,
+                      is_calculation_column: e.target.checked,
+                      is_dropdown: e.target.checked ? false : currentColumn.is_dropdown,
+                      is_status_column: e.target.checked ? false : currentColumn.is_status_column,
+                      data_type: e.target.checked ? 'number' : currentColumn.data_type,
+                      calculation_formula: e.target.checked ? [] : undefined,
+                    })
+                  }
+                  className="rounded"
+                />
+                <span className="text-sm font-medium">İşlem Kolonu</span>
+              </label>
+              <p className="text-xs text-gray-500 ml-6">
+                Bu kolon diğer sayısal kolonlardan otomatik hesaplanır
+              </p>
+
+              {currentColumn.is_calculation_column && (
+                <div className="ml-6 space-y-3 p-3 bg-blue-50 rounded-lg border border-blue-200">
+                  <p className="text-xs text-blue-800 font-medium">Hesaplama Formülü:</p>
+
+                  {/* Formula Builder */}
+                  <div className="space-y-2">
+                    {(currentColumn.calculation_formula || []).map((item, index) => (
+                      <div key={index} className="flex items-center gap-2">
+                        {index > 0 && (
+                          <select
+                            value={(currentColumn.calculation_formula || [])[index - 1]?.operator || '+'}
+                            onChange={(e) => {
+                              const newFormula = [...(currentColumn.calculation_formula || [])];
+                              newFormula[index - 1].operator = e.target.value;
+                              setCurrentColumn({ ...currentColumn, calculation_formula: newFormula });
+                            }}
+                            className="w-16 px-2 py-1 text-sm border rounded bg-white"
+                          >
+                            <option value="+">+</option>
+                            <option value="-">-</option>
+                            <option value="*">×</option>
+                            <option value="/">÷</option>
+                          </select>
+                        )}
+                        <select
+                          value={item.column}
+                          onChange={(e) => {
+                            const newFormula = [...(currentColumn.calculation_formula || [])];
+                            newFormula[index].column = e.target.value;
+                            setCurrentColumn({ ...currentColumn, calculation_formula: newFormula });
+                          }}
+                          className="flex-1 px-2 py-1 text-sm border rounded bg-white"
+                        >
+                          <option value="">Kolon Seç...</option>
+                          {tableInfo.columns
+                            ?.filter((c) => c.data_type === 'number' && c.column_name !== currentColumn.column_name)
+                            .map((c) => (
+                              <option key={c.column_name} value={c.column_name}>
+                                {c.display_name} ({c.column_name})
+                              </option>
+                            ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const newFormula = (currentColumn.calculation_formula || []).filter((_, i) => i !== index);
+                            setCurrentColumn({ ...currentColumn, calculation_formula: newFormula });
+                          }}
+                          className="p-1 text-red-600 hover:bg-red-50 rounded"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Add Column Button */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const newFormula = [...(currentColumn.calculation_formula || []), { column: '', operator: '+' }];
+                      setCurrentColumn({ ...currentColumn, calculation_formula: newFormula });
+                    }}
+                    className="text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Kolon Ekle
+                  </button>
+
+                  {/* Formula Preview */}
+                  {currentColumn.calculation_formula && currentColumn.calculation_formula.length > 0 && (
+                    <div className="text-xs text-gray-600 bg-white p-2 rounded border">
+                      <span className="font-medium">Önizleme: </span>
+                      {currentColumn.calculation_formula
+                        .map((item, i) => {
+                          const col = tableInfo.columns?.find((c) => c.column_name === item.column);
+                          const displayName = col?.display_name || item.column || '?';
+                          const prevOp = i > 0 ? (currentColumn.calculation_formula?.[i - 1]?.operator || '+') : '';
+                          return i === 0 ? displayName : ` ${prevOp} ${displayName}`;
+                        })
+                        .join('')}
+                    </div>
+                  )}
+
+                  {(!tableInfo.columns || tableInfo.columns.filter(c => c.data_type === 'number').length === 0) && (
+                    <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">
+                      ⚠️ Önce sayısal (number) tipinde kolonlar ekleyin
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Mutual exclusion warning */}
+              {[currentColumn.is_dropdown, currentColumn.is_status_column, currentColumn.is_calculation_column].filter(Boolean).length > 1 && (
                 <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded p-2">
-                  ⚠️ Bir sütun hem droplist hem de statü sütunu olamaz!
+                  ⚠️ Bir sütun yalnızca bir özel tip olabilir (droplist, statü veya işlem)!
                 </div>
               )}
             </div>

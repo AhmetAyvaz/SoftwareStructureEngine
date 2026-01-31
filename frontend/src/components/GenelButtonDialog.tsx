@@ -10,7 +10,7 @@ import { DynamicTable } from './DynamicTable';
 interface DialogField {
   name: string;
   label: string;
-  type: 'text' | 'email' | 'tel' | 'url' | 'number' | 'select' | 'select_str' | 'select_int' | 'checkbox' | 'date' | 'datetime-local' | 'textarea' | 'file';
+  type: 'text' | 'email' | 'tel' | 'url' | 'number' | 'select' | 'select_str' | 'select_int' | 'checkbox' | 'date' | 'datetime' | 'datetime-local' | 'textarea' | 'file';
   required: boolean;
   placeholder?: string;
   defaultValue?: string;
@@ -37,6 +37,10 @@ interface GenelButtonDialogProps {
   dialogFilterEnabled?: boolean;
   dialogFilterColumn?: string;
   filterValue?: any;
+  // Date-based filtering props
+  dialogDateFilterEnabled?: boolean;
+  dialogDateFilterColumn?: string;
+  dateFilterValue?: any;
 }
 
 export default function GenelButtonDialog({
@@ -49,6 +53,9 @@ export default function GenelButtonDialog({
   dialogFilterEnabled,
   dialogFilterColumn,
   filterValue,
+  dialogDateFilterEnabled,
+  dialogDateFilterColumn,
+  dateFilterValue,
 }: GenelButtonDialogProps) {
   const queryClient = useQueryClient();
   const [isLoading, setIsLoading] = useState(false);
@@ -593,6 +600,22 @@ export default function GenelButtonDialog({
           />
         );
 
+      case 'date':
+      case 'datetime':
+      case 'datetime-local':
+        // Map 'datetime' to 'datetime-local' for HTML input compatibility
+        const inputType = field.type === 'datetime' ? 'datetime-local' : field.type;
+        return (
+          <input
+            type={inputType}
+            value={formData[field.name] || ''}
+            onChange={(e) => setFormData({ ...formData, [field.name]: e.target.value })}
+            className={commonClasses}
+            placeholder={field.placeholder}
+            required={field.required}
+          />
+        );
+
       default:
         return (
           <input
@@ -650,15 +673,41 @@ export default function GenelButtonDialog({
                         (Filtrelendi: {dialogFilterColumn} = {filterValue})
                       </span>
                     )}
+                    {dialogDateFilterEnabled && dialogDateFilterColumn && dateFilterValue && (
+                      <span className="ml-2 text-xs text-green-600 font-normal">
+                        (Tarih: {dialogDateFilterColumn} = {String(dateFilterValue).split('T')[0].split(' ')[0]})
+                      </span>
+                    )}
                   </h4>
                   <div className="border rounded-lg overflow-hidden">
-                    <DynamicTable 
+                    <DynamicTable
                       tableName={tableMetadata.table_name}
-                      initialFilters={
-                        dialogFilterEnabled && dialogFilterColumn && filterValue
-                          ? { [dialogFilterColumn]: String(filterValue) }
-                          : undefined
-                      }
+                      initialFilters={(() => {
+                        const filters: Record<string, string> = {};
+                        // Column filter
+                        if (dialogFilterEnabled && dialogFilterColumn && filterValue) {
+                          filters[dialogFilterColumn] = String(filterValue);
+                        }
+                        // Date filter - use special __date suffix for DATE() comparison
+                        if (dialogDateFilterEnabled && dialogDateFilterColumn && dateFilterValue) {
+                          // Extract date part from datetime string (handle various formats)
+                          let dateStr = String(dateFilterValue);
+                          // Handle ISO format (2024-01-15T10:30:00) or Turkish format (15/01/2024 10:30)
+                          if (dateStr.includes('T')) {
+                            dateStr = dateStr.split('T')[0]; // Get YYYY-MM-DD
+                          } else if (dateStr.includes('/')) {
+                            // Turkish format: DD/MM/YYYY HH:MM -> YYYY-MM-DD
+                            const parts = dateStr.split(' ')[0].split('/');
+                            if (parts.length === 3) {
+                              dateStr = `${parts[2]}-${parts[1]}-${parts[0]}`;
+                            }
+                          } else if (dateStr.includes(' ')) {
+                            dateStr = dateStr.split(' ')[0]; // Get date part before space
+                          }
+                          filters[`${dialogDateFilterColumn}__date`] = dateStr;
+                        }
+                        return Object.keys(filters).length > 0 ? filters : undefined;
+                      })()}
                     />
                   </div>
                 </div>

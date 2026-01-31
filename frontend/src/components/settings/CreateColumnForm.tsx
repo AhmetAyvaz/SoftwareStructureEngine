@@ -40,6 +40,12 @@ export default function CreateColumnForm({ onClose, columnId }: CreateColumnForm
   const [dialogs, setDialogs] = useState<Array<{id: number, dialog_name: string, integration_id: string}>>([]);
   const [buttons, setButtons] = useState<Button[]>([]);
   const [statusOptions, setStatusOptions] = useState<StatusOption[]>([]);
+  const [tableColumns, setTableColumns] = useState<Array<{
+    id: number;
+    column_name: string;
+    display_name: string;
+    data_type: string;
+  }>>([]);
 
   // Child table overrides
   const [childTables, setChildTables] = useState<any[]>([]);
@@ -75,6 +81,9 @@ export default function CreateColumnForm({ onClose, columnId }: CreateColumnForm
     is_dropdown: false,
     dropdown_options: '',
     is_status_column: false,
+    // Calculation Column fields
+    is_calculation_column: false,
+    calculation_formula: [] as Array<{ column: string; operator?: string }>,
     // Auto Timestamp format
     timestamp_format: '%d/%m/%Y %H:%M:%S',
     auto_timestamp_on_button: false,
@@ -153,6 +162,25 @@ export default function CreateColumnForm({ onClose, columnId }: CreateColumnForm
     fetchChildTables();
   }, [formData.table, tables, columnId]);
 
+  // Fetch table columns for calculation formula dropdown
+  useEffect(() => {
+    const fetchTableColumns = async () => {
+      if (formData.table) {
+        try {
+          const response = await fetch(`/api/metadata/columns/?table=${formData.table}`);
+          const columns = await response.json();
+          setTableColumns(columns);
+        } catch (err) {
+          console.error('Failed to fetch table columns:', err);
+        }
+      } else {
+        setTableColumns([]);
+      }
+    };
+
+    fetchTableColumns();
+  }, [formData.table]);
+
   // Preset colors for status badges
   const presetColors = [
     { name: 'Sarı', value: '#FEF3C7' },
@@ -219,6 +247,8 @@ export default function CreateColumnForm({ onClose, columnId }: CreateColumnForm
         is_dropdown: data.is_dropdown || false,
         dropdown_options: data.dropdown_options || '',
         is_status_column: data.is_status_column || false,
+        is_calculation_column: data.is_calculation_column || false,
+        calculation_formula: data.calculation_formula || [],
         timestamp_format: data.timestamp_format || '%d/%m/%Y %H:%M:%S',
         auto_timestamp_on_button: data.auto_timestamp_on_button ?? false,
         auto_timestamp_button: data.auto_timestamp_button?.toString() || '',
@@ -241,9 +271,10 @@ export default function CreateColumnForm({ onClose, columnId }: CreateColumnForm
     setLoading(true);
 
     try {
-      // Validation: can't be both dropdown and status column
-      if (formData.is_dropdown && formData.is_status_column) {
-        alert('❌ Bir sütun hem droplist hem de statü sütunu olamaz!');
+      // Validation: can only be one special type
+      const specialTypes = [formData.is_dropdown, formData.is_status_column, formData.is_calculation_column].filter(Boolean);
+      if (specialTypes.length > 1) {
+        alert('❌ Bir sütun yalnızca bir özel tip olabilir (droplist, statü veya işlem)!');
         setLoading(false);
         return;
       }
@@ -290,6 +321,25 @@ export default function CreateColumnForm({ onClose, columnId }: CreateColumnForm
       // Clean dropdown options if not dropdown
       if (!cleanData.is_dropdown) {
         cleanData.dropdown_options = '';
+      }
+
+      // Clean calculation formula if not calculation column
+      if (!cleanData.is_calculation_column) {
+        cleanData.calculation_formula = null;
+      } else {
+        // Validate calculation formula
+        if (!cleanData.calculation_formula || cleanData.calculation_formula.length === 0) {
+          alert('❌ İşlem kolonu için en az bir kolon seçmelisiniz!');
+          setLoading(false);
+          return;
+        }
+        // Check if all columns are selected
+        const hasEmptyColumn = cleanData.calculation_formula.some((item: any) => !item.column);
+        if (hasEmptyColumn) {
+          alert('❌ Tüm kolonları seçmelisiniz!');
+          setLoading(false);
+          return;
+        }
       }
 
       const url = columnId
@@ -636,6 +686,7 @@ export default function CreateColumnForm({ onClose, columnId }: CreateColumnForm
                       ...formData,
                       is_dropdown: checked,
                       is_status_column: checked ? false : formData.is_status_column,
+                      is_calculation_column: checked ? false : formData.is_calculation_column,
                     });
                   }}
                   className="rounded"
@@ -751,6 +802,7 @@ export default function CreateColumnForm({ onClose, columnId }: CreateColumnForm
                       ...formData,
                       is_status_column: checked,
                       is_dropdown: checked ? false : formData.is_dropdown,
+                      is_calculation_column: checked ? false : formData.is_calculation_column,
                     });
                     if (checked && statusOptions.length === 0) {
                       addStatusOption();
@@ -886,11 +938,130 @@ export default function CreateColumnForm({ onClose, columnId }: CreateColumnForm
               </div>
             )}
 
+            {/* Calculation Column - İşlem Kolonu */}
+            <div className="pt-2 border-t border-purple-200">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={formData.is_calculation_column}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setFormData({
+                      ...formData,
+                      is_calculation_column: checked,
+                      is_dropdown: checked ? false : formData.is_dropdown,
+                      is_status_column: checked ? false : formData.is_status_column,
+                      data_type: checked ? 'number' : formData.data_type,
+                      calculation_formula: checked ? [] : [],
+                    });
+                  }}
+                  className="rounded"
+                />
+                <span className="text-sm font-medium text-gray-700">İşlem Kolonu</span>
+              </label>
+              <p className="text-xs text-gray-600 mt-1 ml-6">
+                Bu kolon diğer sayısal kolonlardan otomatik hesaplanır
+              </p>
+            </div>
+
+            {/* Calculation Formula Builder */}
+            {formData.is_calculation_column && (
+              <div className="ml-6 space-y-3 p-3 bg-blue-50 rounded-lg border border-blue-200">
+                <p className="text-xs text-blue-800 font-medium">Hesaplama Formülü:</p>
+
+                {/* Formula Builder */}
+                <div className="space-y-2">
+                  {(formData.calculation_formula || []).map((item, index) => (
+                    <div key={index} className="flex items-center gap-2">
+                      {index > 0 && (
+                        <select
+                          value={(formData.calculation_formula || [])[index - 1]?.operator || '+'}
+                          onChange={(e) => {
+                            const newFormula = [...(formData.calculation_formula || [])];
+                            newFormula[index - 1].operator = e.target.value;
+                            setFormData({ ...formData, calculation_formula: newFormula });
+                          }}
+                          className="w-16 px-2 py-1 text-sm border rounded bg-white"
+                        >
+                          <option value="+">+</option>
+                          <option value="-">-</option>
+                          <option value="*">×</option>
+                          <option value="/">÷</option>
+                        </select>
+                      )}
+                      <select
+                        value={item.column}
+                        onChange={(e) => {
+                          const newFormula = [...(formData.calculation_formula || [])];
+                          newFormula[index].column = e.target.value;
+                          setFormData({ ...formData, calculation_formula: newFormula });
+                        }}
+                        className="flex-1 px-2 py-1 text-sm border rounded bg-white"
+                      >
+                        <option value="">Kolon Seç...</option>
+                        {tableColumns
+                          .filter((c) => c.data_type === 'number' && c.column_name !== formData.column_name)
+                          .map((c) => (
+                            <option key={c.column_name} value={c.column_name}>
+                              {c.display_name} ({c.column_name})
+                            </option>
+                          ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const newFormula = (formData.calculation_formula || []).filter((_, i) => i !== index);
+                          setFormData({ ...formData, calculation_formula: newFormula });
+                        }}
+                        className="p-1 text-red-600 hover:bg-red-50 rounded"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Add Column Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const newFormula = [...(formData.calculation_formula || []), { column: '', operator: '+' }];
+                    setFormData({ ...formData, calculation_formula: newFormula });
+                  }}
+                  className="text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                >
+                  <Plus className="w-3 h-3" />
+                  Kolon Ekle
+                </button>
+
+                {/* Formula Preview */}
+                {formData.calculation_formula && formData.calculation_formula.length > 0 && (
+                  <div className="text-xs text-gray-600 bg-white p-2 rounded border">
+                    <span className="font-medium">Önizleme: </span>
+                    {formData.calculation_formula
+                      .map((item, i) => {
+                        const col = tableColumns.find((c) => c.column_name === item.column);
+                        const displayName = col?.display_name || item.column || '?';
+                        const prevOp = i > 0 ? (formData.calculation_formula?.[i - 1]?.operator || '+') : '';
+                        return i === 0 ? displayName : ` ${prevOp} ${displayName}`;
+                      })
+                      .join('')}
+                  </div>
+                )}
+
+                {tableColumns.filter(c => c.data_type === 'number').length === 0 && (
+                  <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">
+                    ⚠️ Bu tabloda sayısal (number) tipinde kolon bulunamadı
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Mutual Exclusive Warning */}
-            {formData.is_dropdown && formData.is_status_column && (
+            {[formData.is_dropdown, formData.is_status_column, formData.is_calculation_column].filter(Boolean).length > 1 && (
               <div className="bg-red-50 border border-red-200 rounded p-3">
                 <p className="text-sm text-red-800 font-medium">
-                  ⚠️ Bir sütun hem droplist hem de statü sütunu olamaz!
+                  ⚠️ Bir sütun yalnızca bir özel tip olabilir (droplist, statü veya işlem)!
                 </p>
               </div>
             )}

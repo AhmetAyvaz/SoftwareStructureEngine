@@ -36,7 +36,14 @@ const TriggersPage: React.FC = () => {
   // Fetch trigger logs
   const { data: logsData, isLoading: logsLoading } = useQuery({
     queryKey: ['trigger-logs', selectedLogFilter],
-    queryFn: () => apiClient.getTriggerLogs(selectedLogFilter),
+    queryFn: async () => {
+      const response = await apiClient.getTriggerLogs(selectedLogFilter);
+      // Handle both paginated {count, results} and plain array responses
+      if (Array.isArray(response)) {
+        return { count: response.length, results: response };
+      }
+      return response;
+    },
     enabled: showLogs,
   });
 

@@ -12,14 +12,40 @@ import { cn } from '@/utils/cn';
 import apiClient from '@/services/api';
 import { renderIcon } from '@/utils/getIconComponent';
 
+interface ThemeColors {
+  home?: { from: string; to: string };
+  yonetim?: { from: string; to: string };
+  sistem?: { from: string; to: string };
+  sayfalarim?: { from: string; to: string };
+}
+
+interface CustomizationData {
+  sidebar_button_size?: number;
+  sidebar_icon_size?: number;
+  sidebar_home_image?: string | null;
+  sidebar_yonetim_image?: string | null;
+  sidebar_sistem_image?: string | null;
+  sidebar_sayfalarim_image?: string | null;
+  theme_colors?: ThemeColors;
+}
+
 interface SidebarProps {
   isOpen: boolean;
   versionText: string;
   footerText: string;
   onWidthChange?: (width: number) => void;
+  customization?: CustomizationData;
 }
 
-export default function SidebarHorizontal({ isOpen, versionText, footerText, onWidthChange }: SidebarProps) {
+// Default colors matching original Tailwind classes
+const DEFAULT_COLORS: ThemeColors = {
+  home: { from: '#3B82F6', to: '#06B6D4' },       // blue-500 to cyan-500
+  yonetim: { from: '#F97316', to: '#EF4444' },   // orange-500 to red-500
+  sistem: { from: '#8B5CF6', to: '#EC4899' },    // purple-500 to pink-500
+  sayfalarim: { from: '#3B82F6', to: '#06B6D4' }, // blue-500 to cyan-500
+};
+
+export default function SidebarHorizontal({ isOpen, versionText, footerText, onWidthChange, customization }: SidebarProps) {
   const [activeModule, setActiveModule] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(() => {
     // Load collapsed state from localStorage
@@ -242,14 +268,34 @@ export default function SidebarHorizontal({ isOpen, versionText, footerText, onW
           <a
             href="/"
             className={cn(
-              "flex items-center rounded-xl bg-gradient-to-br from-blue-500 to-cyan-500 text-white hover:shadow-lg transition-all group",
+              "flex items-center rounded-xl text-white hover:shadow-lg transition-all group",
               collapsed
-                ? "justify-center w-full h-14"
+                ? "justify-center w-full"
                 : "gap-3 px-4 py-3"
             )}
+            style={{
+              height: customization?.sidebar_button_size || 56,
+              background: `linear-gradient(135deg, ${customization?.theme_colors?.home?.from || DEFAULT_COLORS.home!.from}, ${customization?.theme_colors?.home?.to || DEFAULT_COLORS.home!.to})`
+            }}
             title="Dashboard"
           >
-            <Home className="w-5 h-5 flex-shrink-0 group-hover:scale-110 transition-transform" />
+            {customization?.sidebar_home_image ? (
+              <img
+                src={customization.sidebar_home_image}
+                alt="Dashboard"
+                className="flex-shrink-0 group-hover:scale-110 transition-transform object-contain"
+                style={{
+                  width: customization?.sidebar_icon_size || 20,
+                  height: customization?.sidebar_icon_size || 20,
+                  filter: 'brightness(0) invert(1)'
+                }}
+              />
+            ) : (
+              <Home
+                className="flex-shrink-0 group-hover:scale-110 transition-transform"
+                style={{ width: customization?.sidebar_icon_size || 20, height: customization?.sidebar_icon_size || 20 }}
+              />
+            )}
             {!collapsed && (
               <span className="text-sm font-medium whitespace-nowrap">Dashboard</span>
             )}
@@ -263,14 +309,46 @@ export default function SidebarHorizontal({ isOpen, versionText, footerText, onW
                   data-module-button
                   onClick={() => toggleModule('yonetim')}
                   className={cn(
-                    "flex items-center justify-center w-full h-14 rounded-xl transition-all group relative",
+                    "flex items-center justify-center w-full rounded-xl transition-all group relative",
                     activeModule === 'yonetim'
-                      ? "bg-gradient-to-br from-orange-500 to-red-500 text-white shadow-lg"
-                      : "bg-gray-100 text-gray-600 hover:bg-gradient-to-br hover:from-orange-500 hover:to-red-500 hover:text-white hover:shadow-lg"
+                      ? "text-white shadow-lg"
+                      : "bg-gray-100 text-gray-600 hover:text-white hover:shadow-lg"
                   )}
+                  style={{
+                    height: customization?.sidebar_button_size || 56,
+                    ...(activeModule === 'yonetim' ? {
+                      background: `linear-gradient(135deg, ${customization?.theme_colors?.yonetim?.from || DEFAULT_COLORS.yonetim!.from}, ${customization?.theme_colors?.yonetim?.to || DEFAULT_COLORS.yonetim!.to})`
+                    } : {}),
+                  }}
+                  onMouseEnter={(e) => {
+                    if (activeModule !== 'yonetim') {
+                      e.currentTarget.style.background = `linear-gradient(135deg, ${customization?.theme_colors?.yonetim?.from || DEFAULT_COLORS.yonetim!.from}, ${customization?.theme_colors?.yonetim?.to || DEFAULT_COLORS.yonetim!.to})`;
+                    }
+                  }}
+                  onMouseLeave={(e) => {
+                    if (activeModule !== 'yonetim') {
+                      e.currentTarget.style.background = '';
+                    }
+                  }}
                   title="Yönetim"
                 >
-                  <Settings className="w-5 h-5 group-hover:scale-110 transition-transform" />
+                  {customization?.sidebar_yonetim_image ? (
+                    <img
+                      src={customization.sidebar_yonetim_image}
+                      alt="Yönetim"
+                      className="group-hover:scale-110 transition-transform object-contain"
+                      style={{
+                        width: customization?.sidebar_icon_size || 20,
+                        height: customization?.sidebar_icon_size || 20,
+                        filter: activeModule === 'yonetim' ? 'brightness(0) invert(1)' : 'none'
+                      }}
+                    />
+                  ) : (
+                    <Settings
+                      className="group-hover:scale-110 transition-transform"
+                      style={{ width: customization?.sidebar_icon_size || 20, height: customization?.sidebar_icon_size || 20 }}
+                    />
+                  )}
                   {activeModule === 'yonetim' && (
                     <ChevronRight className="w-4 h-4 absolute right-1 animate-pulse" />
                   )}
@@ -283,14 +361,46 @@ export default function SidebarHorizontal({ isOpen, versionText, footerText, onW
                   data-module-button
                   onClick={() => toggleModule('sistem')}
                   className={cn(
-                    "flex items-center justify-center w-full h-14 rounded-xl transition-all group relative",
+                    "flex items-center justify-center w-full rounded-xl transition-all group relative",
                     activeModule === 'sistem'
-                      ? "bg-gradient-to-br from-purple-500 to-pink-500 text-white shadow-lg"
-                      : "bg-gray-100 text-gray-600 hover:bg-gradient-to-br hover:from-purple-500 hover:to-pink-500 hover:text-white hover:shadow-lg"
+                      ? "text-white shadow-lg"
+                      : "bg-gray-100 text-gray-600 hover:text-white hover:shadow-lg"
                   )}
+                  style={{
+                    height: customization?.sidebar_button_size || 56,
+                    ...(activeModule === 'sistem' ? {
+                      background: `linear-gradient(135deg, ${customization?.theme_colors?.sistem?.from || DEFAULT_COLORS.sistem!.from}, ${customization?.theme_colors?.sistem?.to || DEFAULT_COLORS.sistem!.to})`
+                    } : {}),
+                  }}
+                  onMouseEnter={(e) => {
+                    if (activeModule !== 'sistem') {
+                      e.currentTarget.style.background = `linear-gradient(135deg, ${customization?.theme_colors?.sistem?.from || DEFAULT_COLORS.sistem!.from}, ${customization?.theme_colors?.sistem?.to || DEFAULT_COLORS.sistem!.to})`;
+                    }
+                  }}
+                  onMouseLeave={(e) => {
+                    if (activeModule !== 'sistem') {
+                      e.currentTarget.style.background = '';
+                    }
+                  }}
                   title="Sistem"
                 >
-                  <Wrench className="w-5 h-5 group-hover:scale-110 transition-transform" />
+                  {customization?.sidebar_sistem_image ? (
+                    <img
+                      src={customization.sidebar_sistem_image}
+                      alt="Sistem"
+                      className="group-hover:scale-110 transition-transform object-contain"
+                      style={{
+                        width: customization?.sidebar_icon_size || 20,
+                        height: customization?.sidebar_icon_size || 20,
+                        filter: activeModule === 'sistem' ? 'brightness(0) invert(1)' : 'none'
+                      }}
+                    />
+                  ) : (
+                    <Wrench
+                      className="group-hover:scale-110 transition-transform"
+                      style={{ width: customization?.sidebar_icon_size || 20, height: customization?.sidebar_icon_size || 20 }}
+                    />
+                  )}
                   {activeModule === 'sistem' && (
                     <ChevronRight className="w-4 h-4 absolute right-1 animate-pulse" />
                   )}
@@ -302,14 +412,46 @@ export default function SidebarHorizontal({ isOpen, versionText, footerText, onW
                 data-module-button
                 onClick={() => toggleModule('sayfalarim')}
                 className={cn(
-                  "flex items-center justify-center w-full h-14 rounded-xl transition-all group relative",
+                  "flex items-center justify-center w-full rounded-xl transition-all group relative",
                   activeModule === 'sayfalarim'
-                    ? "bg-gradient-to-br from-blue-500 to-cyan-500 text-white shadow-lg"
-                    : "bg-gray-100 text-gray-600 hover:bg-gradient-to-br hover:from-blue-500 hover:to-cyan-500 hover:text-white hover:shadow-lg"
+                    ? "text-white shadow-lg"
+                    : "bg-gray-100 text-gray-600 hover:text-white hover:shadow-lg"
                 )}
+                style={{
+                  height: customization?.sidebar_button_size || 56,
+                  ...(activeModule === 'sayfalarim' ? {
+                    background: `linear-gradient(135deg, ${customization?.theme_colors?.sayfalarim?.from || DEFAULT_COLORS.sayfalarim!.from}, ${customization?.theme_colors?.sayfalarim?.to || DEFAULT_COLORS.sayfalarim!.to})`
+                  } : {}),
+                }}
+                onMouseEnter={(e) => {
+                  if (activeModule !== 'sayfalarim') {
+                    e.currentTarget.style.background = `linear-gradient(135deg, ${customization?.theme_colors?.sayfalarim?.from || DEFAULT_COLORS.sayfalarim!.from}, ${customization?.theme_colors?.sayfalarim?.to || DEFAULT_COLORS.sayfalarim!.to})`;
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  if (activeModule !== 'sayfalarim') {
+                    e.currentTarget.style.background = '';
+                  }
+                }}
                 title="Sayfalarım"
               >
-                <Database className="w-5 h-5 group-hover:scale-110 transition-transform" />
+                {customization?.sidebar_sayfalarim_image ? (
+                  <img
+                    src={customization.sidebar_sayfalarim_image}
+                    alt="Sayfalarım"
+                    className="group-hover:scale-110 transition-transform object-contain"
+                    style={{
+                      width: customization?.sidebar_icon_size || 20,
+                      height: customization?.sidebar_icon_size || 20,
+                      filter: activeModule === 'sayfalarim' ? 'brightness(0) invert(1)' : 'none'
+                    }}
+                  />
+                ) : (
+                  <Database
+                    className="group-hover:scale-110 transition-transform"
+                    style={{ width: customization?.sidebar_icon_size || 20, height: customization?.sidebar_icon_size || 20 }}
+                  />
+                )}
                 {activeModule === 'sayfalarim' && (
                   <ChevronRight className="w-4 h-4 absolute right-1 animate-pulse" />
                 )}

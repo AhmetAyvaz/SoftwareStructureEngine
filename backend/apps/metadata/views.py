@@ -810,18 +810,34 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
             if filters:
                 for col_name, filter_value in filters.items():
                     if filter_value and str(filter_value).strip():
+                        # Check for special filter suffixes
+                        actual_col_name = col_name
+                        filter_type = 'like'  # default filter type
+
+                        # Handle __date suffix for date comparison (DATE(column) = value)
+                        if col_name.endswith('__date'):
+                            actual_col_name = col_name[:-6]  # Remove __date suffix
+                            filter_type = 'date_eq'
+                            print(f"   📅 Date filter detected: {actual_col_name} = {filter_value}")
+
                         # Skip filter columns that don't exist in the table
-                        if col_name not in db_column_info:
-                            print(f"   ⚠️ Skipping filter for non-existent column: {col_name}")
+                        if actual_col_name not in db_column_info:
+                            print(f"   ⚠️ Skipping filter for non-existent column: {actual_col_name}")
                             continue
-                        
-                        col_type = db_column_info[col_name]
-                        # For numeric types, use CAST to TEXT for LIKE operation
-                        if col_type in ('integer', 'bigint', 'smallint', 'numeric', 'decimal', 'real', 'double precision'):
-                            where_conditions.append(f"CAST({col_name} AS TEXT) LIKE %s")
+
+                        col_type = db_column_info[actual_col_name]
+
+                        if filter_type == 'date_eq':
+                            # Date equality filter: DATE(column) = 'YYYY-MM-DD'
+                            where_conditions.append(f"DATE({actual_col_name}) = %s")
+                            filter_params.append(filter_value)
+                        elif col_type in ('integer', 'bigint', 'smallint', 'numeric', 'decimal', 'real', 'double precision'):
+                            # For numeric types, use CAST to TEXT for LIKE operation
+                            where_conditions.append(f"CAST({actual_col_name} AS TEXT) LIKE %s")
+                            filter_params.append(f"%{filter_value}%")
                         else:
-                            where_conditions.append(f"{col_name} LIKE %s")
-                        filter_params.append(f"%{filter_value}%")
+                            where_conditions.append(f"{actual_col_name} LIKE %s")
+                            filter_params.append(f"%{filter_value}%")
 
             # Add status filter conditions from table_config (for shared tables)
             if table_meta.shared_table_group and table_meta.table_config:
@@ -852,6 +868,36 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                             elif op == 'contains':
                                 where_conditions.append(f"{col} LIKE %s")
                                 filter_params.append(f"%{val}%")
+
+            # Apply display_days_limit filter (record age filter)
+            # This filters records based on their creation date
+            # 0 = today only, N = last N days, null/empty = all records
+            if table_meta.display_days_limit is not None:
+                # Find the date column to filter on (kayit_zamani, created_at, or similar)
+                date_column = None
+                for col_name in ['kayit_zamani', 'created_at', 'tarih', 'date']:
+                    if col_name in db_column_info:
+                        date_column = col_name
+                        break
+
+                if date_column:
+                    # Detect database type for proper date arithmetic
+                    is_postgresql = 'postgresql' in connections[db_alias].vendor.lower()
+
+                    if table_meta.display_days_limit == 0:
+                        # 0 = Show only TODAY's records
+                        where_conditions.append(f"DATE({date_column}) = CURRENT_DATE")
+                        print(f"   📅 Display filter: TODAY only (DATE({date_column}) = CURRENT_DATE)")
+                    elif table_meta.display_days_limit > 0:
+                        # N = Show last N days
+                        if is_postgresql:
+                            where_conditions.append(f"DATE({date_column}) >= CURRENT_DATE - INTERVAL '{table_meta.display_days_limit} days'")
+                        else:
+                            # SQLite syntax
+                            where_conditions.append(f"DATE({date_column}) >= DATE('now', '-{table_meta.display_days_limit} days')")
+                        print(f"   📅 Display filter: Last {table_meta.display_days_limit} days")
+                else:
+                    print(f"   ⚠️ No date column found for display_days_limit filter")
 
             where_clause = ""
             if where_conditions:
@@ -1127,6 +1173,169 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    def _evaluate_calculation_columns(self, table_meta, merged_data, row_id=None, db_alias=None):
+        """
+        Evaluate calculation columns and add results to merged_data.
+        Formula format: [{'column': 'col1', 'operator': '+'}, {'column': 'col2'}]
+        Supports both direct tables and child tables (looks up parent table columns).
+
+        For UPDATE operations (row_id provided), fetches existing row data first
+        to ensure all source columns are available for calculation.
+        """
+        # File-based logging for debugging
+        import datetime
+        def log(msg):
+            with open('/tmp/calculation_debug.log', 'a') as f:
+                f.write(f"[{datetime.datetime.now()}] {msg}\n")
+            print(msg)
+
+        log(f"🔢 CALCULATION START: table={table_meta.table_name}, row_id={row_id}")
+
+        # For child tables, columns are defined on the parent table
+        # So we need to check both the current table and its parent
+        tables_to_check = [table_meta]
+        if table_meta.is_child and table_meta.parent_table:
+            tables_to_check.append(table_meta.parent_table)
+            log(f"🔢 CALCULATION: Added parent table {table_meta.parent_table.table_name}")
+
+        log(f"🔢 CALCULATION: Table={table_meta.table_name}, is_child={table_meta.is_child}")
+        log(f"🔢 CALCULATION: Checking tables: {[t.table_name for t in tables_to_check]}")
+        log(f"🔢 CALCULATION: Merged data: {merged_data}")
+        log(f"🔢 CALCULATION: row_id={row_id}, db_alias={db_alias}")
+
+        calc_columns = ColumnMetadata.objects.filter(
+            table__in=tables_to_check,
+            is_calculation_column=True,
+            calculation_formula__isnull=False
+        )
+
+        log(f"🔢 CALCULATION: Found {calc_columns.count()} calculation columns")
+
+        if calc_columns.count() == 0:
+            log("🔢 CALCULATION: No calculation columns found, returning")
+            return merged_data
+
+        # Determine actual DB table name for fetching existing data
+        if table_meta.shared_table_group:
+            actual_db_table = table_meta.shared_table_group.shared_db_table_name
+            actual_db_alias = table_meta.shared_table_group.database_alias
+        elif table_meta.is_child and table_meta.parent_table:
+            actual_db_table = table_meta.parent_table.table_name
+            actual_db_alias = table_meta.parent_table.database_alias
+        else:
+            actual_db_table = table_meta.table_name
+            actual_db_alias = table_meta.database_alias
+
+        # Use provided db_alias if available
+        if db_alias:
+            actual_db_alias = db_alias
+
+        log(f"🔢 CALCULATION: actual_db_table={actual_db_table}, actual_db_alias={actual_db_alias}")
+
+        # For UPDATE operations, fetch existing row data to get source column values
+        existing_data = {}
+        if row_id:
+            try:
+                # Collect all source columns needed for calculation
+                source_columns_set = set()
+                for calc_col in calc_columns:
+                    formula = calc_col.calculation_formula
+                    if formula:
+                        for item in formula:
+                            col_name = item.get('column')
+                            if col_name:
+                                source_columns_set.add(col_name)
+
+                # Convert to list to maintain consistent order for SQL query and result mapping
+                source_columns = list(source_columns_set)
+                log(f"🔢 CALCULATION: Source columns needed: {source_columns}")
+
+                if source_columns:
+                    columns_str = ', '.join(source_columns)
+                    query = f"SELECT {columns_str} FROM {actual_db_table} WHERE id = %s"
+                    log(f"🔢 CALCULATION: Fetching existing data: {query}")
+
+                    with connections[actual_db_alias].cursor() as cursor:
+                        cursor.execute(query, [row_id])
+                        row = cursor.fetchone()
+                        if row:
+                            for i, col_name in enumerate(source_columns):
+                                existing_data[col_name] = row[i]
+                            log(f"🔢 CALCULATION: Existing data from DB: {existing_data}")
+                        else:
+                            log(f"🔢 CALCULATION: No existing row found for id={row_id}")
+            except Exception as e:
+                log(f"🔢 CALCULATION: Error fetching existing data: {e}")
+                import traceback
+                traceback.print_exc()
+
+        # Merge existing data with new merged_data (new values override existing)
+        calculation_data = {**existing_data, **merged_data}
+        log(f"🔢 CALCULATION: Combined data for calculation: {calculation_data}")
+
+        for calc_col in calc_columns:
+            formula = calc_col.calculation_formula
+            log(f"🔢 CALCULATION: Processing column '{calc_col.column_name}' with formula: {formula}")
+
+            if not formula or len(formula) == 0:
+                log(f"🔢 CALCULATION: Skipping - empty formula")
+                continue
+
+            result = None
+            current_op = None
+            has_null = False
+
+            for item in formula:
+                col_name = item.get('column')
+                val = calculation_data.get(col_name)
+                log(f"🔢 CALCULATION: Column '{col_name}' = {val} (type: {type(val).__name__})")
+
+                # If any source value is None or empty, result is None
+                if val is None or val == '':
+                    log(f"🔢 CALCULATION: NULL value found for '{col_name}'")
+                    has_null = True
+                    break
+
+                try:
+                    val = float(val)
+                except (ValueError, TypeError) as e:
+                    log(f"🔢 CALCULATION: Cannot convert '{val}' to float: {e}")
+                    has_null = True
+                    break
+
+                if result is None:
+                    result = val
+                    log(f"🔢 CALCULATION: Initial result = {result}")
+                else:
+                    log(f"🔢 CALCULATION: Applying {current_op} {val}")
+                    if current_op == '+':
+                        result += val
+                    elif current_op == '-':
+                        result -= val
+                    elif current_op == '*':
+                        result *= val
+                    elif current_op == '/':
+                        if val != 0:
+                            result /= val
+                        else:
+                            has_null = True
+                            break
+                    log(f"🔢 CALCULATION: Result after operation = {result}")
+
+                current_op = item.get('operator')
+
+            # Store result (None if any source was null)
+            if has_null:
+                merged_data[calc_col.column_name] = None
+                log(f"🔢 CALCULATION: Final result for '{calc_col.column_name}' = None (has_null)")
+            else:
+                # Round to 2 decimal places for cleaner numbers
+                merged_data[calc_col.column_name] = round(result, 2) if result is not None else None
+                log(f"🔢 CALCULATION: Final result for '{calc_col.column_name}' = {merged_data[calc_col.column_name]}")
+
+        log(f"🔢 CALCULATION END: merged_data={merged_data}")
+        return merged_data
+
     @action(detail=True, methods=['post'])
     def create_record(self, request, table_name=None):
         """
@@ -1138,10 +1347,14 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
         try:
             table_meta = TableMetadata.objects.get(table_name=table_name)
 
-            # Determine actual DB table and database alias (support shared tables)
+            # Determine actual DB table and database alias
+            # Priority: shared_table_group > parent_table (child) > self
             if table_meta.shared_table_group:
                 actual_db_table = table_meta.shared_table_group.shared_db_table_name
                 db_alias = table_meta.shared_table_group.database_alias
+            elif table_meta.is_child and table_meta.parent_table:
+                actual_db_table = table_meta.parent_table.table_name
+                db_alias = table_meta.parent_table.database_alias
             else:
                 actual_db_table = table_meta.table_name
                 db_alias = table_meta.database_alias
@@ -1157,6 +1370,9 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
             # Use IntegrationService to merge data
             service = IntegrationService(actual_db_table, db_alias)
             merged_data = service.merge_data(user_data, row_id=None)
+
+            # Evaluate calculation columns (no row_id for INSERT)
+            merged_data = self._evaluate_calculation_columns(table_meta, merged_data, row_id=None, db_alias=db_alias)
 
             # Build INSERT query
             columns = list(merged_data.keys())
@@ -1197,6 +1413,16 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
         POST /api/metadata/tables/{table_name}/update_record/
         Body: {id: 123, column_name: value, ...}
         """
+        # File-based debug logging
+        import datetime
+        def log_update(msg):
+            with open('/tmp/calculation_debug.log', 'a') as f:
+                f.write(f"[{datetime.datetime.now()}] UPDATE_RECORD: {msg}\n")
+            print(msg)
+
+        log_update(f"========== UPDATE_RECORD CALLED ==========")
+        log_update(f"Table: {table_name}, Data: {request.data}")
+
         try:
             table_meta = TableMetadata.objects.get(table_name=table_name)
             row_id = request.data.get('id')
@@ -1207,30 +1433,45 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
+            # Determine actual DB table and database alias
+            # Priority: shared_table_group > parent_table (child) > self
+            if table_meta.shared_table_group:
+                actual_db_table = table_meta.shared_table_group.shared_db_table_name
+                db_alias = table_meta.shared_table_group.database_alias
+            elif table_meta.is_child and table_meta.parent_table:
+                actual_db_table = table_meta.parent_table.table_name
+                db_alias = table_meta.parent_table.database_alias
+            else:
+                actual_db_table = table_meta.table_name
+                db_alias = table_meta.database_alias
+
             # Ensure correct database
-            if table_meta.database_alias != 'default':
-                ensure_database_loaded(table_meta.database_alias)
-                set_db_for_request(table_meta.database_alias)
+            if db_alias != 'default':
+                ensure_database_loaded(db_alias)
+                set_db_for_request(db_alias)
 
             # Get user input data (excluding id)
             user_data = {k: v for k, v in request.data.items() if k != 'id'}
 
             # Use IntegrationService to merge data
-            service = IntegrationService(table_name, table_meta.database_alias)
+            service = IntegrationService(actual_db_table, db_alias)
             merged_data = service.merge_data(user_data, row_id=row_id)
+
+            # Evaluate calculation columns (pass row_id to fetch existing data)
+            merged_data = self._evaluate_calculation_columns(table_meta, merged_data, row_id=row_id, db_alias=db_alias)
 
             # Build UPDATE query
             set_clause = ', '.join([f"{col} = %s" for col in merged_data.keys()])
             values = list(merged_data.values()) + [row_id]
 
-            query = f"UPDATE {table_name} SET {set_clause} WHERE id = %s"
+            query = f"UPDATE {actual_db_table} SET {set_clause} WHERE id = %s"
 
-            with connections[table_meta.database_alias].cursor() as cursor:
+            with connections[db_alias].cursor() as cursor:
                 cursor.execute(query, values)
 
             # Commit and close the connection to ensure data is visible
-            connections[table_meta.database_alias].commit()
-            connections[table_meta.database_alias].close()
+            connections[db_alias].commit()
+            connections[db_alias].close()
 
             return Response({
                 'status': 'success',
@@ -1340,11 +1581,30 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
             table_meta = TableMetadata.objects.get(table_name=table_name)
 
             # Try to find button by table OR data_table (for dialog buttons where table=NULL)
-            try:
-                button = ButtonMetadata.objects.get(table=table_meta, button_name=button_name)
-            except ButtonMetadata.DoesNotExist:
-                # For dialog buttons, table=NULL so search by data_table
-                button = ButtonMetadata.objects.get(data_table=table_meta, button_name=button_name)
+            # Also check parent table for child tables
+            button = None
+            search_tables = [table_meta]
+            if table_meta.is_child and table_meta.parent_table:
+                search_tables.append(table_meta.parent_table)
+
+            for search_table in search_tables:
+                try:
+                    button = ButtonMetadata.objects.get(table=search_table, button_name=button_name)
+                    break
+                except ButtonMetadata.DoesNotExist:
+                    pass
+
+                try:
+                    button = ButtonMetadata.objects.get(data_table=search_table, button_name=button_name)
+                    break
+                except ButtonMetadata.DoesNotExist:
+                    pass
+
+            if not button:
+                return Response(
+                    {'success': False, 'error': f'Buton {button_name} bulunamadı'},
+                    status=status.HTTP_404_NOT_FOUND
+                )
 
             # Determine actual DB table and database alias
             # Priority: 1) button.data_table (physical table for child tables)
@@ -1377,16 +1637,20 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
             form_data = request.data.get('data', {})
             column_mappings = request.data.get('column_mappings', {})
 
-            # Debug logging
-            print(f"\n🔍 Button Execute Debug:")
-            print(f"   Table: {table_name}")
-            print(f"   Actual DB Table: {actual_db_table}")
-            print(f"   Button: {button_name}")
-            print(f"   Action: {action_type}")
-            print(f"   Row ID: {row_id}")
-            print(f"   Form Data: {form_data}")
-            print(f"   Column Mappings: {column_mappings}")
-            print(f"   Database: {db_alias}\n")
+            # File-based debug logging
+            import datetime
+            def log_exec(msg):
+                with open('/tmp/calculation_debug.log', 'a') as f:
+                    f.write(f"[{datetime.datetime.now()}] EXEC_BUTTON: {msg}\n")
+                print(msg)
+
+            log_exec(f"========== BUTTON EXECUTE START ==========")
+            log_exec(f"Table: {table_name}, Button: {button_name}")
+            log_exec(f"Actual DB Table: {actual_db_table}")
+            log_exec(f"Action: {action_type}, Row ID: {row_id}")
+            log_exec(f"Form Data: {form_data}")
+            log_exec(f"Column Mappings: {column_mappings}")
+            log_exec(f"Database: {db_alias}")
 
             # Initialize column_mappings if not exists
             if not column_mappings:
@@ -1476,9 +1740,26 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
             if column_mappings and row_id:
                 # Use IntegrationService to add auto_timestamp and auto_func columns
                 from apps.metadata.services import IntegrationService
+                import datetime
+
+                def log_button_update(msg):
+                    with open('/tmp/calculation_debug.log', 'a') as f:
+                        f.write(f"[{datetime.datetime.now()}] BUTTON_UPDATE: {msg}\n")
+                    print(msg)
+
+                log_button_update(f"🔍 UPDATE PATH - column_mappings: {column_mappings}")
+                log_button_update(f"🔍 UPDATE PATH - row_id: {row_id}, table_meta: {table_meta.table_name}")
 
                 service = IntegrationService(table_name, db_alias)
                 merged_data = service.merge_data(column_mappings, row_id=row_id)
+
+                log_button_update(f"🔍 UPDATE PATH - After merge_data: {merged_data}")
+
+                # Evaluate calculation columns (İşlem Kolonları) - pass row_id to fetch existing data
+                log_button_update(f"🔍 UPDATE PATH - About to call _evaluate_calculation_columns")
+                merged_data = self._evaluate_calculation_columns(table_meta, merged_data, row_id=row_id, db_alias=db_alias)
+
+                log_button_update(f"🔍 UPDATE PATH - After calculation: {merged_data}")
 
                 # Build UPDATE query for column mappings
                 set_clause = ', '.join([f"{col} = %s" for col in merged_data.keys()])
@@ -1538,15 +1819,26 @@ class TableMetadataViewSet(viewsets.ModelViewSet):
                 # Create new row with column mappings
                 # Use IntegrationService to add auto_timestamp and auto_func columns
                 from apps.metadata.services import IntegrationService
+                import datetime
 
-                print(f"🔍 DEBUG - Frontend columnMappings received:")
-                print(f"   {column_mappings}")
+                def log_button(msg):
+                    with open('/tmp/calculation_debug.log', 'a') as f:
+                        f.write(f"[{datetime.datetime.now()}] BUTTON: {msg}\n")
+                    print(msg)
+
+                log_button(f"🔍 INSERT PATH - Frontend columnMappings received: {column_mappings}")
+                log_button(f"🔍 INSERT PATH - table_meta: {table_meta.table_name}, is_child: {table_meta.is_child}")
 
                 service = IntegrationService(table_name, db_alias)
                 merged_data = service.merge_data(column_mappings, row_id=None)
 
-                print(f"🔍 DEBUG - After IntegrationService.merge_data():")
-                print(f"   {merged_data}")
+                log_button(f"🔍 INSERT PATH - After merge_data: {merged_data}")
+
+                # Evaluate calculation columns (İşlem Kolonları) - no row_id for INSERT
+                log_button(f"🔍 INSERT PATH - About to call _evaluate_calculation_columns")
+                merged_data = self._evaluate_calculation_columns(table_meta, merged_data, row_id=None, db_alias=db_alias)
+
+                log_button(f"🔍 INSERT PATH - After calculation: {merged_data}")
 
                 columns = ', '.join(merged_data.keys())
                 placeholders = ', '.join(['%s'] * len(merged_data))
@@ -1775,7 +2067,7 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
     def dialog_table_data(self, request):
         """
         Get or save data from/to dialog's own table
-        GET /api/metadata/dialogs/dialog-table-data/?table_name=test_data&parent_id=123
+        GET /api/metadata/dialogs/dialog-table-data/?table_name=test_data&filter_value=123&filter_column=plaka
         POST /api/metadata/dialogs/dialog-table-data/ with body: {table_name, parent_id, data}
         """
         if request.method == 'POST':
@@ -1783,7 +2075,8 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
 
         # GET method
         table_name = request.query_params.get('table_name')
-        parent_id = request.query_params.get('parent_id')
+        filter_value = request.query_params.get('filter_value') or request.query_params.get('parent_id')
+        filter_column = request.query_params.get('filter_column', 'parent_id')
 
         if not table_name:
             return Response(
@@ -1794,11 +2087,11 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
         try:
             # Query the dialog table
             with connections['default'].cursor() as cursor:
-                if parent_id:
-                    # Use ? for SQLite
+                if filter_value:
+                    # Use %s for PostgreSQL, filter by specified column
                     cursor.execute(
-                        f"SELECT * FROM {table_name} WHERE parent_id = ? ORDER BY id DESC",
-                        [parent_id]
+                        f"SELECT * FROM {table_name} WHERE {filter_column} = %s ORDER BY id DESC",
+                        [filter_value]
                     )
                 else:
                     cursor.execute(f"SELECT * FROM {table_name} ORDER BY id DESC")
@@ -1846,7 +2139,7 @@ class DialogMetadataViewSet(viewsets.ModelViewSet):
             # Build INSERT query
             columns = ['parent_id'] + list(data.keys())
             values = [parent_id] + list(data.values())
-            placeholders = ', '.join(['?' for _ in values])
+            placeholders = ', '.join(['%s' for _ in values])  # Use %s for PostgreSQL
             columns_str = ', '.join(columns)
 
             insert_sql = f"INSERT INTO {table_name} ({columns_str}) VALUES ({placeholders})"
@@ -2796,10 +3089,15 @@ class AppCustomizationViewSet(viewsets.ModelViewSet):
     API endpoint for app customization settings (singleton)
     GET /api/metadata/customization/ - Get settings
     PUT /api/metadata/customization/1/ - Update settings
+    POST /api/metadata/customization/ - Update settings (also works for updates)
+    POST /api/metadata/customization/1/clear_image/ - Clear a specific image field
     """
+    from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
+
     queryset = AppCustomization.objects.all()
     serializer_class = AppCustomizationSerializer
-    permission_classes = [AllowAny]  # You can change to IsAuthenticated or IsAdminUser
+    permission_classes = [AllowAny]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def list(self, request, *args, **kwargs):
         """Always return the singleton instance"""
@@ -2809,10 +3107,90 @@ class AppCustomizationViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         """Override create to update singleton instead"""
+        import json
+        import logging
+        logger = logging.getLogger(__name__)
+
         settings = AppCustomization.get_settings()
-        serializer = self.get_serializer(settings, data=request.data, partial=True)
-        serializer.is_valid(raise_exception=True)
+
+        # Handle FormData - convert QueryDict to regular dict
+        if hasattr(request.data, 'dict'):
+            data = request.data.dict()
+        elif hasattr(request.data, 'copy'):
+            data = dict(request.data.copy())
+        else:
+            data = dict(request.data)
+
+        logger.info(f"Customization update - raw data keys: {list(data.keys())}")
+
+        # Handle theme_colors if it comes as a string (from FormData)
+        if 'theme_colors' in data:
+            theme_val = data['theme_colors']
+            if isinstance(theme_val, str):
+                try:
+                    data['theme_colors'] = json.loads(theme_val)
+                except json.JSONDecodeError as e:
+                    logger.error(f"Failed to parse theme_colors: {e}")
+                    data['theme_colors'] = {}
+
+        # Convert numeric string fields to integers
+        for field in ['sidebar_button_size', 'sidebar_icon_size', 'header_logo_size']:
+            if field in data and isinstance(data[field], str):
+                try:
+                    data[field] = int(data[field])
+                except (ValueError, TypeError):
+                    pass
+
+        logger.info(f"Customization update - processed data: {data}")
+
+        serializer = self.get_serializer(settings, data=data, partial=True)
+        if not serializer.is_valid():
+            logger.error(f"Serializer errors: {serializer.errors}")
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
         serializer.save()
+        return Response(serializer.data)
+
+    @action(detail=True, methods=['post'])
+    def clear_image(self, request, pk=None):
+        """
+        Clear a specific image field
+        POST /api/metadata/customization/1/clear_image/
+        Body: {"field": "header_logo_image"}
+        """
+        import os
+        settings = AppCustomization.get_settings()
+        field_name = request.data.get('field')
+
+        # Valid image field names
+        valid_fields = [
+            'header_logo_image',
+            'sidebar_home_image',
+            'sidebar_yonetim_image',
+            'sidebar_sistem_image',
+            'sidebar_sayfalarim_image'
+        ]
+
+        if field_name not in valid_fields:
+            return Response(
+                {'error': f'Invalid field. Must be one of: {", ".join(valid_fields)}'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Get current file and delete if exists
+        current_file = getattr(settings, field_name)
+        if current_file:
+            try:
+                if os.path.isfile(current_file.path):
+                    os.remove(current_file.path)
+            except Exception:
+                pass  # File might not exist
+
+        # Clear the field
+        setattr(settings, field_name, None)
+        settings.save()
+
+        serializer = self.get_serializer(settings)
         return Response(serializer.data)
 
 

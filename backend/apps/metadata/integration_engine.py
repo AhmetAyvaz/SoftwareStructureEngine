@@ -661,6 +661,8 @@ class IntegrationEngine:
 
             if updated:
                 record.save()
+                # Evaluate calculation columns after model save
+                self._evaluate_calculations_after_update(record.id)
 
             return updated
 
@@ -702,12 +704,123 @@ class IntegrationEngine:
             with connections['default'].cursor() as cursor:
                 query = f"UPDATE {self.config.target_table} SET {', '.join(set_clauses)} WHERE id = %s"
                 cursor.execute(query, params)
+                update_success = cursor.rowcount > 0
 
-                return cursor.rowcount > 0
+            # After update, evaluate calculation columns
+            if update_success:
+                self._evaluate_calculations_after_update(record_id)
+
+            return update_success
 
         except Exception as e:
             logger.error(f"Raw SQL update error: {e}", exc_info=True)
             return False
+
+    def _evaluate_calculations_after_update(self, record_id):
+        """
+        Evaluate calculation columns after a record is updated.
+        This ensures net_agirlik etc. are calculated when source values change.
+        """
+        from django.db import connections
+        from .models import TableMetadata, ColumnMetadata
+
+        try:
+            # Get table metadata
+            target_table = self.config.target_table
+            table_meta = TableMetadata.objects.filter(table_name=target_table).first()
+
+            if not table_meta:
+                return
+
+            # Find calculation columns for this table and its parent
+            tables_to_check = [table_meta]
+            if table_meta.is_child and table_meta.parent_table:
+                tables_to_check.append(table_meta.parent_table)
+
+            calc_columns = ColumnMetadata.objects.filter(
+                table__in=tables_to_check,
+                is_calculation_column=True,
+                calculation_formula__isnull=False
+            )
+
+            if not calc_columns.exists():
+                return
+
+            logger.info(f"🔢 WEBHOOK CALC: Found {calc_columns.count()} calculation columns for {target_table}")
+
+            # Fetch current record data
+            with connections['default'].cursor() as cursor:
+                cursor.execute(f"SELECT * FROM {target_table} WHERE id = %s", [record_id])
+                row = cursor.fetchone()
+                if not row:
+                    return
+                columns = [desc[0] for desc in cursor.description]
+                record_data = dict(zip(columns, row))
+
+            logger.info(f"🔢 WEBHOOK CALC: Record data: {record_data}")
+
+            # Evaluate each calculation column
+            updates = {}
+            for calc_col in calc_columns:
+                formula = calc_col.calculation_formula
+                if not formula:
+                    continue
+
+                result = None
+                current_op = None
+                has_null = False
+
+                for item in formula:
+                    col_name = item.get('column')
+                    val = record_data.get(col_name)
+
+                    if val is None or val == '':
+                        has_null = True
+                        break
+
+                    try:
+                        val = float(val)
+                    except (ValueError, TypeError):
+                        has_null = True
+                        break
+
+                    if result is None:
+                        result = val
+                    else:
+                        if current_op == '+':
+                            result += val
+                        elif current_op == '-':
+                            result -= val
+                        elif current_op == '*':
+                            result *= val
+                        elif current_op == '/':
+                            if val != 0:
+                                result /= val
+                            else:
+                                has_null = True
+                                break
+
+                    current_op = item.get('operator')
+
+                if has_null:
+                    updates[calc_col.column_name] = None
+                else:
+                    updates[calc_col.column_name] = round(result, 2) if result is not None else None
+
+                logger.info(f"🔢 WEBHOOK CALC: {calc_col.column_name} = {updates[calc_col.column_name]}")
+
+            # Update calculation columns if any
+            if updates:
+                set_clauses = [f"{col} = %s" for col in updates.keys()]
+                params = list(updates.values()) + [record_id]
+
+                with connections['default'].cursor() as cursor:
+                    query = f"UPDATE {target_table} SET {', '.join(set_clauses)} WHERE id = %s"
+                    cursor.execute(query, params)
+                    logger.info(f"🔢 WEBHOOK CALC: Updated {cursor.rowcount} row(s)")
+
+        except Exception as e:
+            logger.error(f"Error evaluating calculations after update: {e}", exc_info=True)
 
     def _find_matches_raw_sql(self, original_payload: Dict, transformed_payload: Dict) -> List[Tuple[Dict, float]]:
         """

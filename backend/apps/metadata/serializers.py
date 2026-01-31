@@ -56,6 +56,9 @@ class ColumnMetadataSerializer(serializers.ModelSerializer):
             'timestamp_format',
             'auto_timestamp_on_button',
             'auto_timestamp_button',
+            # Calculation Column fields
+            'is_calculation_column',
+            'calculation_formula',
         ]
 
 
@@ -163,6 +166,20 @@ class FieldMetadataSerializer(serializers.ModelSerializer):
         """Get count of dialogs using this field"""
         return obj.dialogs.count()
 
+    def to_representation(self, instance):
+        """Convert field_type 'datetime' to 'datetime-local' for HTML input compatibility"""
+        representation = super().to_representation(instance)
+        if representation.get('field_type') == 'datetime':
+            representation['field_type'] = 'datetime-local'
+        return representation
+
+    def to_internal_value(self, data):
+        """Convert field_type 'datetime-local' back to 'datetime' for backend storage"""
+        if data.get('field_type') == 'datetime-local':
+            data = data.copy() if hasattr(data, 'copy') else dict(data)
+            data['field_type'] = 'datetime'
+        return super().to_internal_value(data)
+
 
 class ButtonMetadataSerializer(serializers.ModelSerializer):
     """Serializer for button metadata"""
@@ -231,6 +248,10 @@ class ButtonMetadataSerializer(serializers.ModelSerializer):
             'dialog_filter_enabled',
             'dialog_filter_column',
             'row_id_source_column',
+            # Date-based dialog filtering fields
+            'dialog_date_filter_enabled',
+            'dialog_date_filter_column',
+            'row_date_source_column',
             # Button action type fields
             'button_action_type',  # DEPRECATED
             'button_action_types',  # NEW: Multiple actions support
@@ -466,6 +487,7 @@ class TableMetadataSerializer(serializers.ModelSerializer):
             'parent_visibility',
             'actual_db_table',
             'is_shared',
+            'display_days_limit',
             'columns',
             'buttons',
             'dialogs',
@@ -515,7 +537,8 @@ class TableMetadataListSerializer(serializers.ModelSerializer):
             'parent_visibility',
             'actual_db_table',
             'is_shared',
-            'shared_table_count'
+            'shared_table_count',
+            'display_days_limit'
         ]
 
     def get_column_count(self, obj):
@@ -761,7 +784,14 @@ class AppCustomizationSerializer(serializers.ModelSerializer):
         model = AppCustomization
         fields = [
             'id', 'app_name', 'app_subtitle', 'version_text', 'footer_text',
-            'browser_title', 'login_title', 'login_subtitle', 'updated_at'
+            'browser_title', 'login_title', 'login_subtitle',
+            # Visual Customization Fields
+            'sidebar_button_size', 'sidebar_icon_size',
+            'header_logo_size', 'header_logo_image',
+            'sidebar_home_image', 'sidebar_yonetim_image',
+            'sidebar_sistem_image', 'sidebar_sayfalarim_image',
+            'theme_colors',
+            'updated_at'
         ]
         read_only_fields = ['id', 'updated_at']
 
@@ -1538,6 +1568,10 @@ class TriggerConditionSerializer(serializers.ModelSerializer):
     check_table_name = serializers.CharField(source='check_table.display_name', read_only=True, allow_null=True)
     comparison_table_name = serializers.CharField(source='comparison_table.display_name', read_only=True, allow_null=True)
     comparison_table_max_name = serializers.CharField(source='comparison_table_max.display_name', read_only=True, allow_null=True)
+    aggregate_table_name = serializers.CharField(source='aggregate_table.display_name', read_only=True, allow_null=True)
+    aggregate_type_display = serializers.CharField(source='get_aggregate_type_display', read_only=True, allow_null=True)
+    time_range_table_name = serializers.CharField(source='time_range_table.display_name', read_only=True, allow_null=True)
+    count_target_table_name = serializers.CharField(source='count_target_table.display_name', read_only=True, allow_null=True)
 
     class Meta:
         model = TriggerCondition
@@ -1569,6 +1603,34 @@ class TriggerConditionSerializer(serializers.ModelSerializer):
             'comparison_table_max_name',
             'comparison_column_max',
             'comparison_payload_field_max',
+            # Aggregate query alanları
+            'aggregate_type',
+            'aggregate_type_display',
+            'aggregate_table',
+            'aggregate_table_name',
+            'aggregate_column',
+            'aggregate_filters',
+            # Günlük kayıt kontrol alanları
+            'check_daily_only',
+            'daily_check_column',
+            # Zaman aralığı kontrol alanları
+            'time_range_payload_key',
+            'time_range_table',
+            'time_range_table_name',
+            'time_range_start_column',
+            'time_range_end_column',
+            'time_range_lookup_column',
+            # COUNT hedef değeri alanları
+            'count_target_value_source',
+            'count_target_value',
+            'count_target_table',
+            'count_target_table_name',
+            'count_target_column',
+            'count_target_payload_field',
+            'count_target_offset',
+            'count_target_lookup_column',
+            # Çoklu tablo validasyonu
+            'additional_check_tables',
         ]
 
 
@@ -1593,6 +1655,7 @@ class TriggerActionSerializer(serializers.ModelSerializer):
     action_type_display = serializers.CharField(source='get_action_type_display', read_only=True)
     log_level_display = serializers.CharField(source='get_log_level_display', read_only=True, allow_null=True)
     email_template_name = serializers.CharField(source='email_template.template_name', read_only=True, allow_null=True)
+    update_target_table_name = serializers.CharField(source='update_target_table.display_name', read_only=True, allow_null=True)
 
     class Meta:
         model = TriggerAction
@@ -1621,6 +1684,12 @@ class TriggerActionSerializer(serializers.ModelSerializer):
             # Webhook fields
             'webhook_url',
             'webhook_payload_template',
+            # Database update fields
+            'update_target_table',
+            'update_target_table_name',
+            'update_fields',
+            'update_where_conditions',
+            'insert_fields',
         ]
 
 
@@ -1642,6 +1711,7 @@ class TriggerConfigSerializer(serializers.ModelSerializer):
             'is_active',
             'trigger_source',
             'trigger_source_display',
+            'interval_minutes',
             'integration',
             'integration_name',
             'trigger_logic',
@@ -1675,6 +1745,7 @@ class TriggerConfigListSerializer(serializers.ModelSerializer):
             'is_active',
             'trigger_source',
             'trigger_source_display',
+            'interval_minutes',
             'integration',
             'integration_name',
             'trigger_logic',
@@ -1741,6 +1812,40 @@ class TriggerConditionCreateSerializer(serializers.ModelSerializer):
             'check_table_column',
             'regex_pattern',
             'transform_before_check',
+            # Gelişmiş karşılaştırma alanları
+            'comparison_type',
+            'comparison_table',
+            'comparison_column',
+            'comparison_payload_field',
+            'comparison_type_max',
+            'comparison_value_max',
+            'comparison_table_max',
+            'comparison_column_max',
+            'comparison_payload_field_max',
+            # Aggregate query alanları
+            'aggregate_type',
+            'aggregate_table',
+            'aggregate_column',
+            'aggregate_filters',
+            # Günlük kayıt kontrol alanları
+            'check_daily_only',
+            'daily_check_column',
+            # Zaman aralığı kontrol alanları
+            'time_range_payload_key',
+            'time_range_table',
+            'time_range_start_column',
+            'time_range_end_column',
+            'time_range_lookup_column',
+            # COUNT hedef değeri alanları
+            'count_target_value_source',
+            'count_target_value',
+            'count_target_table',
+            'count_target_column',
+            'count_target_payload_field',
+            'count_target_offset',
+            'count_target_lookup_column',
+            # Çoklu tablo validasyonu
+            'additional_check_tables',
         ]
 
 
@@ -1787,6 +1892,11 @@ class TriggerActionCreateSerializer(serializers.ModelSerializer):
             'log_message_template',
             'webhook_url',
             'webhook_payload_template',
+            # Database update fields
+            'update_target_table',
+            'update_fields',
+            'update_where_conditions',
+            'insert_fields',
         ]
 
 
@@ -1803,6 +1913,7 @@ class TriggerConfigCreateSerializer(serializers.ModelSerializer):
             'description',
             'is_active',
             'trigger_source',
+            'interval_minutes',
             'integration',
             'trigger_logic',
             'priority',

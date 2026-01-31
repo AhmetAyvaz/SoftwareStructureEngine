@@ -96,6 +96,10 @@ export default function CreateButtonForm({ onClose, tableId, buttonId, defaultBu
     dialog_filter_enabled: false,
     dialog_filter_column: '',
     row_id_source_column: 'id',
+    // Date-based dialog filtering fields
+    dialog_date_filter_enabled: false,
+    dialog_date_filter_column: 'created_at',
+    row_date_source_column: 'created_at',
   });
 
   useEffect(() => {
@@ -355,6 +359,10 @@ export default function CreateButtonForm({ onClose, tableId, buttonId, defaultBu
         dialog_filter_enabled: data.dialog_filter_enabled || false,
         dialog_filter_column: data.dialog_filter_column || '',
         row_id_source_column: data.row_id_source_column || 'id',
+        // Date-based dialog filtering fields
+        dialog_date_filter_enabled: data.dialog_date_filter_enabled || false,
+        dialog_date_filter_column: data.dialog_date_filter_column || 'created_at',
+        row_date_source_column: data.row_date_source_column || 'created_at',
       });
 
       // Fetch filter columns if dialog is selected
@@ -1507,6 +1515,80 @@ export default function CreateButtonForm({ onClose, tableId, buttonId, defaultBu
                           <p className="text-xs text-indigo-600 mt-1">
                             ℹ️ Tıklanan satırdan alınacak değerin kolonu (genelde "id")
                           </p>
+                        </div>
+
+                        {/* Date-based Filtering */}
+                        <div className="mt-4 pt-4 border-t border-indigo-200">
+                          <div className="flex items-center gap-2 mb-3">
+                            <input
+                              type="checkbox"
+                              id="dialog_date_filter_enabled"
+                              checked={formData.dialog_date_filter_enabled}
+                              onChange={(e) =>
+                                setFormData({ ...formData, dialog_date_filter_enabled: e.target.checked })
+                              }
+                              className="w-4 h-4 text-green-600 rounded focus:ring-2 focus:ring-green-500"
+                            />
+                            <label htmlFor="dialog_date_filter_enabled" className="text-sm font-medium text-green-900 cursor-pointer">
+                              📅 Aynı Gün Filtreleme
+                            </label>
+                          </div>
+
+                          {formData.dialog_date_filter_enabled && (
+                            <div className="ml-6 space-y-3 p-3 bg-green-50 border border-green-200 rounded-lg">
+                              <p className="text-xs text-green-700 mb-2">
+                                Sadece kayıt ile aynı günde oluşturulan veriler gösterilecek.
+                              </p>
+
+                              {/* Dialog Date Column */}
+                              <div>
+                                <label className="block text-sm font-medium text-green-900 mb-1">
+                                  Dialog Tarih Kolonu
+                                </label>
+                                <select
+                                  value={formData.dialog_date_filter_column}
+                                  onChange={(e) =>
+                                    setFormData({ ...formData, dialog_date_filter_column: e.target.value })
+                                  }
+                                  className="w-full px-3 py-2 border border-green-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                                >
+                                  <option value="created_at">created_at (varsayılan)</option>
+                                  {filterColumns.map((col: any) => (
+                                    <option key={col.column_name} value={col.column_name}>
+                                      {col.display_name} ({col.column_name})
+                                    </option>
+                                  ))}
+                                </select>
+                                <p className="text-xs text-green-600 mt-1">
+                                  Dialog tablosunda tarih karşılaştırması yapılacak kolon
+                                </p>
+                              </div>
+
+                              {/* Row Date Source Column */}
+                              <div>
+                                <label className="block text-sm font-medium text-green-900 mb-1">
+                                  Kaynak Tarih Kolonu
+                                </label>
+                                <select
+                                  value={formData.row_date_source_column}
+                                  onChange={(e) =>
+                                    setFormData({ ...formData, row_date_source_column: e.target.value })
+                                  }
+                                  className="w-full px-3 py-2 border border-green-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                                >
+                                  <option value="created_at">created_at (varsayılan)</option>
+                                  {columns.map((col: Column) => (
+                                    <option key={col.column_name} value={col.column_name}>
+                                      {col.display_name} ({col.column_name})
+                                    </option>
+                                  ))}
+                                </select>
+                                <p className="text-xs text-green-600 mt-1">
+                                  Tıklanan satırdan alınacak tarih kolonu
+                                </p>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       </>
                     )}

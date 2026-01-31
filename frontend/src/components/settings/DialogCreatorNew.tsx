@@ -111,6 +111,7 @@ export default function DialogCreatorNew({ dialogId, onSuccess, onCancel }: Dial
         title: formData.title,
         description: formData.description,
         linked_table: formData.linked_table ? parseInt(formData.linked_table) : null,
+        display_days_limit: formData.display_days_limit ?? null,
         is_row_detail_dialog: formData.is_row_detail_dialog,
         is_active: formData.is_active,
         // Send selected field IDs (form fields)
@@ -221,22 +222,15 @@ export default function DialogCreatorNew({ dialogId, onSuccess, onCancel }: Dial
           />
         </div>
 
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Kayıt Gösterim Süresi (Gün)
-          </label>
+        <label className="flex items-center gap-2 cursor-pointer">
           <input
-            type="number"
-            min="1"
-            placeholder="Boş = Tüm kayıtlar"
-            value={formData.display_days_limit || ''}
-            onChange={(e) => setFormData({ ...formData, display_days_limit: e.target.value ? parseInt(e.target.value) : undefined })}
-            className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500"
+            type="checkbox"
+            checked={formData.display_days_limit === 0}
+            onChange={(e) => setFormData({ ...formData, display_days_limit: e.target.checked ? 0 : undefined })}
+            className="rounded text-blue-600 focus:ring-blue-500"
           />
-          <p className="text-xs text-gray-500 mt-1">
-            Örn: 5 = son 5 gün. Boş = tüm kayıtlar.
-          </p>
-        </div>
+          <span className="text-sm font-medium text-gray-700">Sadece Bugünkü Kayıtları Göster</span>
+        </label>
 
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">

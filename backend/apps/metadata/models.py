@@ -500,6 +500,20 @@ class ColumnMetadata(models.Model):
         help_text=_("Bu butona basıldığında otomatik tarih/saat güncellenecek")
     )
 
+    # Calculation Column Configuration
+    is_calculation_column = models.BooleanField(
+        default=False,
+        verbose_name=_("Is Calculation Column"),
+        help_text=_("Make this column auto-calculate from other numeric columns")
+    )
+
+    calculation_formula = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name=_("Calculation Formula"),
+        help_text=_("Formula items: [{'column': 'col1', 'operator': '+'}, {'column': 'col2'}]")
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -511,10 +525,11 @@ class ColumnMetadata(models.Model):
         unique_together = ['table', 'column_name']
 
     def save(self, *args, **kwargs):
-        # Validation: A column cannot be both dropdown and status column
-        if self.is_dropdown and self.is_status_column:
+        # Validation: A column can only be one special type
+        special_types = [self.is_dropdown, self.is_status_column, self.is_calculation_column]
+        if sum(bool(x) for x in special_types) > 1:
             from django.core.exceptions import ValidationError
-            raise ValidationError("A column cannot be both a dropdown and a status column")
+            raise ValidationError("A column can only be one special type (dropdown, status, or calculation)")
 
         # Auto-generate ui_id if not set
         if not self.ui_id:
@@ -736,6 +751,29 @@ class ButtonMetadata(models.Model):
         default='id',
         verbose_name=_("Satır ID Kaynak Kolonu"),
         help_text=_("Tıklanan satırdan alınacak değerin kolonu (genelde 'id')")
+    )
+
+    # Date-based Dialog Filtering Configuration
+    dialog_date_filter_enabled = models.BooleanField(
+        default=False,
+        verbose_name=_("Tarih Filtreleme Aktif"),
+        help_text=_("Dialog verilerini aynı gün ile sınırla (DATE karşılaştırması)")
+    )
+
+    dialog_date_filter_column = models.CharField(
+        max_length=100,
+        blank=True,
+        default='created_at',
+        verbose_name=_("Dialog Tarih Kolonu"),
+        help_text=_("Dialog tablosunda tarih karşılaştırması yapılacak kolon (örn: created_at)")
+    )
+
+    row_date_source_column = models.CharField(
+        max_length=100,
+        blank=True,
+        default='created_at',
+        verbose_name=_("Satır Tarih Kaynak Kolonu"),
+        help_text=_("Kaynak satırdan alınacak tarih kolonu (örn: created_at)")
     )
 
     # Button Action Type (DEPRECATED - Use button_action_types instead)
@@ -2339,6 +2377,62 @@ class AppCustomization(models.Model):
         default='Hoş Geldiniz',
         verbose_name=_("Login Page Subtitle"),
         help_text=_("Subtitle displayed on login page")
+    )
+
+    # === Visual Customization ===
+
+    # Sidebar Sizes
+    sidebar_button_size = models.IntegerField(
+        default=56,
+        verbose_name=_("Sidebar Button Size (px)"),
+        help_text=_("Height of sidebar buttons in pixels (default: 56)")
+    )
+    sidebar_icon_size = models.IntegerField(
+        default=20,
+        verbose_name=_("Sidebar Icon Size (px)"),
+        help_text=_("Icon size inside sidebar buttons in pixels (default: 20)")
+    )
+
+    # Header Logo
+    header_logo_size = models.IntegerField(
+        default=36,
+        verbose_name=_("Header Logo Size (px)"),
+        help_text=_("Header logo container size in pixels (default: 36)")
+    )
+    header_logo_image = models.ImageField(
+        upload_to='customization/',
+        null=True, blank=True,
+        verbose_name=_("Header Logo Image"),
+        help_text=_("Custom image for header logo (replaces default icon)")
+    )
+
+    # Sidebar Custom Icon Images
+    sidebar_home_image = models.ImageField(
+        upload_to='customization/icons/',
+        null=True, blank=True,
+        verbose_name=_("Dashboard Icon Image")
+    )
+    sidebar_yonetim_image = models.ImageField(
+        upload_to='customization/icons/',
+        null=True, blank=True,
+        verbose_name=_("Yönetim Icon Image")
+    )
+    sidebar_sistem_image = models.ImageField(
+        upload_to='customization/icons/',
+        null=True, blank=True,
+        verbose_name=_("Sistem Icon Image")
+    )
+    sidebar_sayfalarim_image = models.ImageField(
+        upload_to='customization/icons/',
+        null=True, blank=True,
+        verbose_name=_("Sayfalarım Icon Image")
+    )
+
+    # Color Configuration (JSON for flexibility)
+    theme_colors = models.JSONField(
+        default=dict, blank=True,
+        verbose_name=_("Theme Colors"),
+        help_text=_("JSON color config for sidebar and header gradients")
     )
 
     # Email/SMTP Configuration
@@ -4533,9 +4627,10 @@ class TriggerConfig(models.Model):
     """
 
     TRIGGER_SOURCE_CHOICES = [
-        ('integration_webhook', 'Integration Webhook'),
+        ('webhook', 'Webhook'),
+        ('interval', 'Interval (Periyodik)'),
+        ('both', 'Hem Webhook Hem Interval'),
         ('table_change', 'Tablo Değişikliği'),
-        ('periodic', 'Periyodik Kontrol'),
         ('manual', 'Manuel Tetikleme'),
         ('page_load', 'Sayfa Yüklenme'),
     ]
@@ -4574,8 +4669,16 @@ class TriggerConfig(models.Model):
     trigger_source = models.CharField(
         max_length=30,
         choices=TRIGGER_SOURCE_CHOICES,
-        default='integration_webhook',
+        default='webhook',
         verbose_name=_("Tetikleme Kaynağı")
+    )
+
+    # Interval (Periyodik) Konfigürasyonu
+    interval_minutes = models.IntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_("Interval (Dakika)"),
+        help_text=_("Kaç dakikada bir çalışacak? (interval veya both seçildiğinde)")
     )
 
     # Integration seçimi
@@ -4717,6 +4820,15 @@ class TriggerCondition(models.Model):
         ('static_value', 'Sabit Değer'),
         ('table_column', 'Tablo Kolonu'),
         ('payload_field', 'Payload Alanı'),
+        ('aggregate_query', 'Tablo Sorgusu (Say/Topla)'),
+    ]
+
+    AGGREGATE_TYPE_CHOICES = [
+        ('count', 'Kayıt Say (COUNT)'),
+        ('sum', 'Topla (SUM)'),
+        ('avg', 'Ortalama Al (AVG)'),
+        ('min', 'En Küçük Değer (MIN)'),
+        ('max', 'En Büyük Değer (MAX)'),
     ]
 
     TRANSFORM_CHOICES = [
@@ -4886,6 +4998,185 @@ class TriggerCondition(models.Model):
         help_text=_("Between için max payload alanı")
     )
 
+    # ==================== AGGREGATE QUERY FIELDS (YENİ) ====================
+    # Aggregate sorgu konfigürasyonu
+    aggregate_type = models.CharField(
+        max_length=20,
+        choices=AGGREGATE_TYPE_CHOICES,
+        null=True,
+        blank=True,
+        verbose_name=_("Aggregate Tipi"),
+        help_text=_("COUNT, SUM, AVG, MIN, MAX")
+    )
+
+    aggregate_table = models.ForeignKey(
+        'TableMetadata',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='aggregate_conditions',
+        verbose_name=_("Aggregate Tablosu"),
+        help_text=_("Hangi tablo üzerinde aggregate yapılacak")
+    )
+
+    aggregate_column = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True,
+        verbose_name=_("Aggregate Kolonu"),
+        help_text=_("SUM/AVG/MIN/MAX için hangi kolon kullanılacak")
+    )
+
+    # Aggregate query filtreleri (JSONField)
+    aggregate_filters = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("Aggregate Filtreleri"),
+        help_text=_("Hangi kayıtlar say/topla yapılacak? [{'column': 'status', 'operator': 'equals', 'value_source': 'static', 'value': 'active'}]")
+    )
+
+    # ==================== GÜNLÜK KAYIT KONTROL AYARLARI (YENİ) ====================
+    # Sadece günlük kayıtlara mı bakılacak?
+    check_daily_only = models.BooleanField(
+        default=False,
+        verbose_name=_("Sadece Günlük Kayıtlar"),
+        help_text=_("Sadece bugün oluşturulan kayıtlara mı bakılsın?")
+    )
+
+    # Günlük kontrolü için hangi kolon kullanılacak (default: created_at)
+    daily_check_column = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True,
+        default='created_at',
+        verbose_name=_("Günlük Kontrol Kolonu"),
+        help_text=_("Günlük kayıt kontrolü için hangi tarih kolonu kullanılacak? (default: created_at)")
+    )
+
+    # ==================== ZAMAN ARALIĞI KONTROL AYARLARI (YENİ) ====================
+    # Payload'dan alınan zaman değeri için key
+    time_range_payload_key = models.CharField(
+        max_length=200,
+        null=True,
+        blank=True,
+        verbose_name=_("Zaman Aralığı Payload Key"),
+        help_text=_("Payload'dan alınacak zaman değeri için key (örn: event_time)")
+    )
+
+    # Zaman aralığı kontrolü için tablo
+    time_range_table = models.ForeignKey(
+        'TableMetadata',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='time_range_conditions',
+        verbose_name=_("Zaman Aralığı Tablosu"),
+        help_text=_("Başlangıç ve bitiş zamanı kolonlarının olduğu tablo")
+    )
+
+    # Başlangıç zamanı kolonu
+    time_range_start_column = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True,
+        verbose_name=_("Başlangıç Zamanı Kolonu"),
+        help_text=_("Başlangıç zamanını içeren kolon adı")
+    )
+
+    # Bitiş zamanı kolonu
+    time_range_end_column = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True,
+        verbose_name=_("Bitiş Zamanı Kolonu"),
+        help_text=_("Bitiş zamanını içeren kolon adı")
+    )
+
+    # Zaman aralığı tablosunda arama yapılacak kolon (örn: plaka)
+    time_range_lookup_column = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True,
+        verbose_name=_("Zaman Aralığı Arama Kolonu"),
+        help_text=_("Zaman aralığı tablosunda payload değerinin aranacağı kolon (örn: plaka)")
+    )
+
+    # ==================== COUNT HEDEF DEĞERİ (YENİ) ====================
+    # COUNT sonucunun karşılaştırılacağı hedef değer nereden gelecek?
+    count_target_value_source = models.CharField(
+        max_length=20,
+        choices=COMPARISON_TYPE_CHOICES,
+        null=True,
+        blank=True,
+        verbose_name=_("Count Hedef Değer Kaynağı"),
+        help_text=_("COUNT sonucu neyle karşılaştırılacak? (static, table_column, payload_field)")
+    )
+
+    # COUNT için hedef sabit değer
+    count_target_value = models.IntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_("Count Hedef Değeri"),
+        help_text=_("COUNT sonucu bu değerle karşılaştırılacak (static için)")
+    )
+
+    # COUNT için hedef tablo
+    count_target_table = models.ForeignKey(
+        'TableMetadata',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='count_target_conditions',
+        verbose_name=_("Count Hedef Tablo"),
+        help_text=_("COUNT karşılaştırması için kullanılacak tablo")
+    )
+
+    # COUNT için hedef kolon
+    count_target_column = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True,
+        verbose_name=_("Count Hedef Kolon"),
+        help_text=_("COUNT karşılaştırması için kullanılacak kolon")
+    )
+
+    # COUNT için hedef payload field
+    count_target_payload_field = models.CharField(
+        max_length=200,
+        null=True,
+        blank=True,
+        verbose_name=_("Count Hedef Payload Alanı"),
+        help_text=_("COUNT karşılaştırması için kullanılacak payload alanı")
+    )
+
+    # COUNT hedef değeri için offset (t+1 hesaplaması)
+    count_target_offset = models.IntegerField(
+        null=True,
+        blank=True,
+        default=0,
+        verbose_name=_("Count Hedef Offset"),
+        help_text=_("Hedef değere eklenecek sayı (örn: t+1 için 1)")
+    )
+
+    # COUNT hedef tablosunda arama yapılacak kolon (check_table_column'dan farklı olabilir)
+    count_target_lookup_column = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True,
+        verbose_name=_("Count Hedef Arama Kolonu"),
+        help_text=_("Hedef tabloda payload değerinin aranacağı kolon (örn: plaka_1). "
+                    "Belirtilmezse check_table_column kullanılır.")
+    )
+
+    # ==================== ÇOKLU TABLO VALİDASYONU (YENİ) ====================
+    # Ek tablo kontrolleri (OR mantığı ile)
+    additional_check_tables = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("Ek Kontrol Tabloları"),
+        help_text=_("OR mantığıyla kontrol edilecek ek tablolar. [{'table': 5, 'column': 'plaka'}]")
+    )
+
     class Meta:
         db_table = 'trigger_condition'
         verbose_name = _("Koşul")
@@ -4909,6 +5200,8 @@ class TriggerAction(models.Model):
         ('log_message', 'Log Kaydet'),
         ('call_webhook', 'Webhook Çağır'),
         ('update_record', 'Kayıt Güncelle'),
+        ('update_database', 'Veritabanı Güncelle (UPDATE)'),
+        ('insert_database', 'Veritabanına Kayıt Ekle (INSERT)'),
     ]
 
     LOG_LEVEL_CHOICES = [
@@ -5029,6 +5322,42 @@ class TriggerAction(models.Model):
         null=True,
         blank=True,
         verbose_name=_("Webhook Payload Şablonu")
+    )
+
+    # ==================== DATABASE UPDATE FIELDS (YENİ) ====================
+    # Veritabanı güncelleme konfigürasyonu
+    update_target_table = models.ForeignKey(
+        'TableMetadata',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='update_actions',
+        verbose_name=_("Güncellenecek Tablo"),
+        help_text=_("Hangi tablo güncellenecek?")
+    )
+
+    # Güncellenecek alanlar ve değerleri
+    update_fields = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name=_("Güncellenecek Alanlar"),
+        help_text=_("{'status': {'value_source': 'static', 'value': 'v'}, 'updated_at': {'value_source': 'computed', 'value': 'NOW()'}}")
+    )
+
+    # WHERE clause filtreleri
+    update_where_conditions = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name=_("UPDATE WHERE Koşulları"),
+        help_text=_("[{'column': 'id', 'operator': 'equals', 'value_source': 'payload', 'value': 'record_id'}]")
+    )
+
+    # INSERT için alanlar
+    insert_fields = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name=_("INSERT Alanları"),
+        help_text=_("Eklenecek kayıt alanları ve değerleri")
     )
 
     class Meta:

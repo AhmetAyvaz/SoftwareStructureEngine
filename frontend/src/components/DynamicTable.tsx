@@ -587,6 +587,10 @@ export function DynamicTable({ tableName, onRowClick, initialFilters }: DynamicT
           dialogFilterEnabled={dialogState.dialogConfig?.dialog_filter_enabled}
           dialogFilterColumn={dialogState.dialogConfig?.dialog_filter_column}
           filterValue={dialogState.dialogConfig?.filter_value}
+          // Date-based filtering props
+          dialogDateFilterEnabled={dialogState.dialogConfig?.dialog_date_filter_enabled}
+          dialogDateFilterColumn={dialogState.dialogConfig?.dialog_date_filter_column}
+          dateFilterValue={dialogState.dialogConfig?.date_filter_value}
         />
       )}
     </div>
@@ -842,7 +846,11 @@ function RowActionButton({
       // Get the source column value for filtering
       const sourceColumn = button.row_id_source_column || 'id';
       const sourceValue = rowData[sourceColumn];
-      
+
+      // Get the date source column value for date filtering
+      const dateSourceColumn = button.row_date_source_column || 'created_at';
+      const dateSourceValue = rowData[dateSourceColumn];
+
       const dialogConfig = {
         dialog_id: button.dialog_id,
         dialog_title: button.dialog_title || 'Dialog',
@@ -853,6 +861,10 @@ function RowActionButton({
         dialog_filter_column: button.dialog_filter_column || '',
         row_id_source_column: sourceColumn,
         filter_value: sourceValue, // The actual value to filter by
+        // Date-based filtering configuration
+        dialog_date_filter_enabled: button.dialog_date_filter_enabled || false,
+        dialog_date_filter_column: button.dialog_date_filter_column || 'created_at',
+        date_filter_value: dateSourceValue, // The date value to filter by
       };
       onOpenDialog(button, dialogConfig);
       return;
