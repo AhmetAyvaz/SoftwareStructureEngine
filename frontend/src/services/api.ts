@@ -13,6 +13,7 @@ import type {
   TriggerConfigList,
   TriggerLog,
   TriggerStats,
+  TableRelationship,
 } from '@/types';
 
 class ApiClient {
@@ -687,6 +688,85 @@ class ApiClient {
     days?: number;
   }): Promise<TriggerStats> {
     const response = await this.client.get('/metadata/trigger-logs/stats/', { params });
+    return response.data;
+  }
+
+  // TABLE RELATIONSHIPS API
+
+  /**
+   * Get all table relationships
+   */
+  async getTableRelationships(params?: {
+    source_table?: string;
+    target_table?: string;
+    relationship_type?: string;
+    is_applied_to_db?: boolean;
+    is_active?: boolean;
+  }): Promise<TableRelationship[]> {
+    const response = await this.client.get('/metadata/table-relationships/', { params });
+    return response.data;
+  }
+
+  /**
+   * Get a specific table relationship
+   */
+  async getTableRelationship(id: number): Promise<TableRelationship> {
+    const response = await this.client.get(`/metadata/table-relationships/${id}/`);
+    return response.data;
+  }
+
+  /**
+   * Create a new table relationship
+   */
+  async createTableRelationship(data: Partial<TableRelationship>): Promise<TableRelationship> {
+    const response = await this.client.post('/metadata/table-relationships/', data);
+    return response.data;
+  }
+
+  /**
+   * Update a table relationship
+   */
+  async updateTableRelationship(id: number, data: Partial<TableRelationship>): Promise<TableRelationship> {
+    const response = await this.client.put(`/metadata/table-relationships/${id}/`, data);
+    return response.data;
+  }
+
+  /**
+   * Delete a table relationship
+   */
+  async deleteTableRelationship(id: number): Promise<void> {
+    await this.client.delete(`/metadata/table-relationships/${id}/`);
+  }
+
+  /**
+   * Apply relationship to database (create FK constraint)
+   */
+  async applyTableRelationship(id: number): Promise<{ status: string; message: string }> {
+    const response = await this.client.post(`/metadata/table-relationships/${id}/apply/`);
+    return response.data;
+  }
+
+  /**
+   * Remove relationship from database (remove FK constraint)
+   */
+  async removeTableRelationship(id: number): Promise<{ status: string; message: string }> {
+    const response = await this.client.post(`/metadata/table-relationships/${id}/remove/`);
+    return response.data;
+  }
+
+  /**
+   * Get relationships for a specific table
+   */
+  async getTableRelationshipsByTable(tableName: string): Promise<TableRelationship[]> {
+    const response = await this.client.get(`/metadata/table-relationships/by-table/${tableName}/`);
+    return response.data;
+  }
+
+  /**
+   * Validate a relationship before creating
+   */
+  async validateTableRelationship(data: Partial<TableRelationship>): Promise<{ status: string; message?: string; errors?: any }> {
+    const response = await this.client.post('/metadata/table-relationships/validate_relationship/', data);
     return response.data;
   }
 }

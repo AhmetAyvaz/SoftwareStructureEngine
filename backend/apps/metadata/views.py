@@ -21,7 +21,7 @@ from .models import (
     ActionMapping, CalculationRule, ConditionalRule, ActionLog, ErrorLog, Integration, AppCustomization,
     FieldMetadata, SharedTableGroup, ColumnOverride, ReportMetadata, ReportJoin, ReportParameter,
     DialogRecordMatch, TableMatchingConfig, TableMatchingRule, TableMatchingLog,
-    PopupMetadata, PopupHistory, PDFTemplate
+    PopupMetadata, PopupHistory, PDFTemplate, TableRelationship
 )
 from .serializers import (
     TableMetadataSerializer,
@@ -53,7 +53,9 @@ from .serializers import (
     PopupMetadataSerializer,
     PopupMetadataListSerializer,
     PopupHistorySerializer,
-    PDFTemplateSerializer
+    PDFTemplateSerializer,
+    TableRelationshipSerializer,
+    TableRelationshipListSerializer
 )
 from .services import IntegrationService
 from .reactive_engine import ReactiveEngine
@@ -6137,3 +6139,231 @@ class PDFTemplateViewSet(viewsets.ModelViewSet):
                 'status': 'error',
                 'message': 'Varsayılan template bulunamadı'
             }, status=status.HTTP_404_NOT_FOUND)
+
+
+# TABLE RELATIONSHIPS VIEWSET
+class TableRelationshipViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for managing table relationships.
+
+    Endpoints:
+    - GET /api/metadata/table-relationships/ - List all relationships
+    - POST /api/metadata/table-relationships/ - Create new relationship
+    - GET /api/metadata/table-relationships/{id}/ - Get details
+    - PUT/PATCH /api/metadata/table-relationships/{id}/ - Update
+    - DELETE /api/metadata/table-relationships/{id}/ - Delete
+    - GET /api/metadata/table-relationships/by-table/{table_name}/ - Get by table
+    """
+    queryset = TableRelationship.objects.all()
+    permission_classes = [AllowAny]  # TODO: Change to IsAuthenticated in production
+
+    def get_serializer_class(self):
+        """Use lightweight serializer for list view"""
+        if self.action == 'list':
+            return TableRelationshipListSerializer
+        return TableRelationshipSerializer
+
+    def get_queryset(self):
+        """Filter relationships based on query parameters"""
+        queryset = TableRelationship.objects.select_related(
+            'source_table', 'target_table', 'created_by'
+        ).all()
+
+        # Filter by source table
+        source_table = self.request.query_params.get('source_table')
+        if source_table:
+            queryset = queryset.filter(source_table__table_name=source_table)
+
+        # Filter by target table
+        target_table = self.request.query_params.get('target_table')
+        if target_table:
+            queryset = queryset.filter(target_table__table_name=target_table)
+
+        # Filter by relationship type
+        relationship_type = self.request.query_params.get('relationship_type')
+        if relationship_type:
+            queryset = queryset.filter(relationship_type=relationship_type)
+
+        # Filter by status
+        is_applied = self.request.query_params.get('is_applied_to_db')
+        if is_applied is not None:
+            queryset = queryset.filter(is_applied_to_db=is_applied.lower() == 'true')
+
+        is_active = self.request.query_params.get('is_active')
+        if is_active is not None:
+            queryset = queryset.filter(is_active=is_active.lower() == 'true')
+
+        return queryset
+
+    def perform_create(self, serializer):
+        """Save relationship with current user as creator"""
+        relationship = serializer.save(
+            created_by=self.request.user if self.request.user.is_authenticated else None
+        )
+
+        # Auto-generate junction table name for M:N if not provided
+        if relationship.relationship_type == 'many_to_many' and not relationship.junction_table_name:
+            relationship.junction_table_name = f"{relationship.source_table.table_name}_{relationship.target_table.table_name}"
+            relationship.save()
+
+    @action(detail=False, methods=['get'], url_path='by-table/(?P<table_name>[^/.]+)')
+    def by_table(self, request, table_name=None):
+        """
+        Get all relationships for a specific table (as source or target).
+
+        Example: GET /api/metadata/table-relationships/by-table/customers/
+        """
+        try:
+            relationships = TableRelationship.objects.filter(
+                models.Q(source_table__table_name=table_name) |
+                models.Q(target_table__table_name=table_name)
+            ).select_related('source_table', 'target_table', 'created_by')
+
+            serializer = self.get_serializer(relationships, many=True)
+            return Response(serializer.data)
+        except Exception as e:
+            return Response({
+                'status': 'error',
+                'message': str(e)
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['post'])
+    def validate_relationship(self, request):
+        """
+        Validate a relationship before creating.
+        Useful for checking if a relationship is valid without actually creating it.
+
+        POST /api/metadata/table-relationships/validate_relationship/
+        Body: Same as create relationship
+        """
+        serializer = self.get_serializer(data=request.data)
+
+        try:
+            serializer.is_valid(raise_exception=True)
+            return Response({
+                'status': 'valid',
+                'message': 'Relationship is valid and can be created'
+            })
+        except serializers.ValidationError as e:
+            return Response({
+                'status': 'invalid',
+                'errors': e.detail
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['post'])
+    def apply(self, request, pk=None):
+        """
+        Apply relationship to actual database by creating FK constraint.
+
+        POST /api/metadata/table-relationships/{id}/apply/
+
+        Returns:
+            - success: FK constraint created
+            - error: Validation failed or DB error
+        """
+        relationship = self.get_object()
+
+        # Check if already applied
+        if relationship.is_applied_to_db:
+            return Response({
+                'status': 'error',
+                'message': 'İlişki zaten veritabanına uygulanmış'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            from apps.metadata.utils import RelationshipManager
+
+            manager = RelationshipManager()
+            success, message = manager.apply_relationship(relationship)
+
+            if success:
+                relationship.is_applied_to_db = True
+                relationship.save()
+
+                self.logger.info(f"Applied relationship {relationship.id} to database")
+
+                return Response({
+                    'status': 'success',
+                    'message': message
+                })
+            else:
+                return Response({
+                    'status': 'error',
+                    'message': message
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        except Exception as e:
+            self.logger.error(f"Error applying relationship {relationship.id}: {str(e)}", exc_info=True)
+            return Response({
+                'status': 'error',
+                'message': f'Bir hata oluştu: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=True, methods=['post'])
+    def remove(self, request, pk=None):
+        """
+        Remove FK constraint from database (keep metadata intact).
+
+        POST /api/metadata/table-relationships/{id}/remove/
+
+        Returns:
+            - success: FK constraint removed
+            - error: Not applied or DB error
+        """
+        relationship = self.get_object()
+
+        # Check if applied
+        if not relationship.is_applied_to_db:
+            return Response({
+                'status': 'error',
+                'message': 'İlişki veritabanında aktif değil'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            from apps.metadata.utils import RelationshipManager
+
+            manager = RelationshipManager()
+            success, message = manager.remove_relationship(relationship)
+
+            if success:
+                relationship.is_applied_to_db = False
+                relationship.save()
+
+                self.logger.info(f"Removed relationship {relationship.id} from database")
+
+                return Response({
+                    'status': 'success',
+                    'message': message
+                })
+            else:
+                return Response({
+                    'status': 'error',
+                    'message': message
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        except Exception as e:
+            self.logger.error(f"Error removing relationship {relationship.id}: {str(e)}", exc_info=True)
+            return Response({
+                'status': 'error',
+                'message': f'Bir hata oluştu: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    def destroy(self, request, *args, **kwargs):
+        """
+        Delete relationship.
+        Note: This only deletes the metadata. To remove FK constraint from database,
+        use the /remove/ action first (will be implemented in Week 2).
+        """
+        instance = self.get_object()
+
+        if instance.is_applied_to_db:
+            return Response({
+                'status': 'error',
+                'message': 'Bu ilişki veritabanında aktif. Önce veritabanından kaldırmalısınız.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        instance.delete()
+        return Response({
+            'status': 'success',
+            'message': 'İlişki silindi'
+        }, status=status.HTTP_204_NO_CONTENT)

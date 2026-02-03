@@ -3,7 +3,7 @@
  * UI for creating tables, columns, buttons, and dialogs
  */
 import { useState } from 'react';
-import { Plus, Table, Columns, MousePointerClick, MessageSquare, Palette, FormInput, Bell } from 'lucide-react';
+import { Plus, Table, Columns, MousePointerClick, MessageSquare, Palette, FormInput, Bell, Link2 } from 'lucide-react';
 import CreateColumnForm from '@/components/settings/CreateColumnForm';
 import CreateButtonForm from '@/components/settings/CreateButtonForm';
 import TableList from '@/components/settings/TableList';
@@ -15,7 +15,8 @@ import DialogList from '@/components/settings/DialogList';
 import DatabaseSchemaBuilder from '@/components/settings/DatabaseSchemaBuilder';
 import CustomizationForm from '@/components/settings/CustomizationForm';
 import PopupManager from '@/components/settings/PopupManager';
-type TabType = 'tables' | 'columns' | 'fields' | 'buttons' | 'dialogs' | 'popups' | 'customization';
+import TableRelationships from '@/components/settings/TableRelationships';
+type TabType = 'tables' | 'columns' | 'fields' | 'buttons' | 'dialogs' | 'popups' | 'customization' | 'relationships';
 type TableFilterType = 'all' | 'parent' | 'child' | 'independent';
 
 export default function SettingsPage() {
@@ -27,6 +28,7 @@ export default function SettingsPage() {
 
   const tabs = [
     { id: 'tables', label: 'Sayfa Tabloları', icon: Table },
+    { id: 'relationships', label: 'Tablo İlişkileri', icon: Link2 },
     { id: 'columns', label: 'Sütunlar', icon: Columns },
     { id: 'fields', label: 'Alanlar', icon: FormInput },
     { id: 'buttons', label: 'Butonlar', icon: MousePointerClick },
@@ -177,6 +179,8 @@ export default function SettingsPage() {
                 <TableList filter={tableFilter} />
               )}
             </div>
+          ) : activeTab === 'relationships' ? (
+            <TableRelationships />
           ) : activeTab === 'fields' ? (
             <div className="space-y-4">
               {/* Sub-tabs for Fields */}

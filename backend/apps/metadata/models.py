@@ -5769,3 +5769,156 @@ class PDFTemplate(models.Model):
                 is_default=True
             ).exclude(id=self.id).update(is_default=False)
         super().save(*args, **kwargs)
+
+
+# TABLE RELATIONSHIPS SYSTEM
+class TableRelationship(models.Model):
+    """
+    Defines persistent Foreign Key relationships between parent tables.
+    Creates real database constraints with CASCADE delete.
+
+    Example:
+    - Source Table: customers (id)
+    - Target Table: orders (customer_id)
+    - Relationship: 1-to-Many
+    - On Delete: CASCADE
+
+    When a customer is deleted, all their orders are automatically deleted.
+    """
+
+    RELATIONSHIP_TYPE_CHOICES = [
+        ('one_to_many', 'One-to-Many (1:N)'),
+        ('many_to_many', 'Many-to-Many (M:N)'),
+    ]
+
+    ON_DELETE_CHOICES = [
+        ('CASCADE', 'CASCADE - Delete related records'),
+        ('SET_NULL', 'SET NULL - Keep record, clear FK'),
+        ('PROTECT', 'PROTECT - Prevent deletion'),
+        ('RESTRICT', 'RESTRICT - Prevent if relations exist'),
+    ]
+
+    # Basic Info
+    name = models.CharField(
+        max_length=200,
+        verbose_name=_("Relationship Name"),
+        help_text=_("Descriptive name (e.g., 'Customer Orders')")
+    )
+
+    description = models.TextField(
+        blank=True,
+        verbose_name=_("Description"),
+        help_text=_("What this relationship represents")
+    )
+
+    # Relationship Definition
+    relationship_type = models.CharField(
+        max_length=20,
+        choices=RELATIONSHIP_TYPE_CHOICES,
+        default='one_to_many',
+        verbose_name=_("Relationship Type")
+    )
+
+    # Source Table (the "parent" / "one" side)
+    source_table = models.ForeignKey(
+        'TableMetadata',
+        on_delete=models.CASCADE,
+        related_name='outgoing_relationships',
+        verbose_name=_("Source Table"),
+        help_text=_("The table containing the primary key (parent/one side)")
+    )
+
+    source_column = models.CharField(
+        max_length=100,
+        verbose_name=_("Source Column"),
+        help_text=_("Column in source table (usually 'id')"),
+        default='id'
+    )
+
+    # Target Table (the "child" / "many" side)
+    target_table = models.ForeignKey(
+        'TableMetadata',
+        on_delete=models.CASCADE,
+        related_name='incoming_relationships',
+        verbose_name=_("Target Table"),
+        help_text=_("The table containing the foreign key (child/many side)")
+    )
+
+    target_column = models.CharField(
+        max_length=100,
+        blank=True,
+        default='',
+        verbose_name=_("Target Column"),
+        help_text=_("Foreign key column name (e.g., 'customer_id'). Auto-generated for M:N.")
+    )
+
+    # For Many-to-Many relationships
+    junction_table_name = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        verbose_name=_("Junction Table Name"),
+        help_text=_("Auto-generated for M:N relationships (e.g., 'customer_products')")
+    )
+
+    # Cascade Behavior
+    on_delete = models.CharField(
+        max_length=20,
+        choices=ON_DELETE_CHOICES,
+        default='CASCADE',
+        verbose_name=_("On Delete Behavior"),
+        help_text=_("What happens when source record is deleted")
+    )
+
+    # Status
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_("Active"),
+        help_text=_("If False, relationship exists in metadata but not in DB")
+    )
+
+    is_applied_to_db = models.BooleanField(
+        default=False,
+        verbose_name=_("Applied to Database"),
+        help_text=_("True if FK constraint exists in actual database")
+    )
+
+    # Metadata
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        'auth.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        verbose_name=_("Created By")
+    )
+
+    class Meta:
+        db_table = 'table_relationships'
+        verbose_name = _("Table Relationship")
+        verbose_name_plural = _("Table Relationships")
+        unique_together = [
+            ('source_table', 'target_table', 'target_column'),
+        ]
+        ordering = ['source_table__display_name', 'target_table__display_name']
+
+    def __str__(self):
+        return f"{self.source_table.display_name} → {self.target_table.display_name} ({self.get_relationship_type_display()})"
+
+    def get_relationship_display(self):
+        """Human-readable relationship representation"""
+        if self.relationship_type == 'one_to_many':
+            return f"{self.source_table.display_name}.{self.source_column} ← {self.target_table.display_name}.{self.target_column}"
+        else:
+            return f"{self.source_table.display_name} ↔ {self.target_table.display_name} (via {self.junction_table_name})"
+
+    def save(self, *args, **kwargs):
+        # Auto-generate junction table name for M:N relationships
+        if self.relationship_type == 'many_to_many':
+            if not self.junction_table_name:
+                self.junction_table_name = f"{self.source_table.table_name}_{self.target_table.table_name}"
+            # Auto-generate target_column for M:N if not provided
+            if not self.target_column:
+                self.target_column = f"{self.target_table.table_name}_id"
+        super().save(*args, **kwargs)

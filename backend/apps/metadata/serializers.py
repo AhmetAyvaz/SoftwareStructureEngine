@@ -9,7 +9,7 @@ from .models import (
     SMTPSettings, EmailTemplate, EmailLog, IntegrationConfig, IntegrationRule, IntegrationLog,
     DialogRecordMatch, TableMatchingConfig, TableMatchingRule, TableMatchingLog, IntegrationQueue,
     PopupMetadata, PopupHistory, TriggerConfig, TriggerConditionGroup, TriggerCondition, TriggerAction, TriggerLog,
-    PDFTemplate
+    PDFTemplate, TableRelationship
 )
 
 
@@ -1990,6 +1990,105 @@ class PDFTemplateSerializer(serializers.ModelSerializer):
     
     def get_created_by_username(self, obj):
         return obj.created_by.username if obj.created_by else None
-    
+
     def get_tables_count(self, obj):
         return obj.tables.count()
+
+
+# TABLE RELATIONSHIPS SERIALIZERS
+class TableRelationshipListSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for listing relationships"""
+    source_table_name = serializers.CharField(source='source_table.table_name', read_only=True)
+    source_table_display = serializers.CharField(source='source_table.display_name', read_only=True)
+    target_table_name = serializers.CharField(source='target_table.table_name', read_only=True)
+    target_table_display = serializers.CharField(source='target_table.display_name', read_only=True)
+
+    class Meta:
+        model = TableRelationship
+        fields = [
+            'id',
+            'name',
+            'relationship_type',
+            'source_table',
+            'source_table_name',
+            'source_table_display',
+            'source_column',
+            'target_table',
+            'target_table_name',
+            'target_table_display',
+            'target_column',
+            'on_delete',
+            'is_active',
+            'is_applied_to_db',
+            'created_at',
+        ]
+        read_only_fields = ['id', 'created_at', 'is_applied_to_db']
+
+
+class TableRelationshipSerializer(serializers.ModelSerializer):
+    """Full serializer for table relationships"""
+    source_table_name = serializers.CharField(source='source_table.table_name', read_only=True)
+    source_table_display = serializers.CharField(source='source_table.display_name', read_only=True)
+    target_table_name = serializers.CharField(source='target_table.table_name', read_only=True)
+    target_table_display = serializers.CharField(source='target_table.display_name', read_only=True)
+    created_by_username = serializers.CharField(source='created_by.username', read_only=True, allow_null=True)
+    target_column = serializers.CharField(required=False, allow_blank=True)
+
+    class Meta:
+        model = TableRelationship
+        fields = [
+            'id',
+            'name',
+            'description',
+            'relationship_type',
+            'source_table',
+            'source_table_name',
+            'source_table_display',
+            'source_column',
+            'target_table',
+            'target_table_name',
+            'target_table_display',
+            'target_column',
+            'junction_table_name',
+            'on_delete',
+            'is_active',
+            'is_applied_to_db',
+            'created_at',
+            'updated_at',
+            'created_by',
+            'created_by_username',
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at', 'is_applied_to_db', 'junction_table_name', 'created_by_username']
+        extra_kwargs = {
+            'target_column': {'required': False, 'allow_blank': True}
+        }
+
+    def validate(self, data):
+        """Validate relationship before creation"""
+        source_table = data.get('source_table')
+        target_table = data.get('target_table')
+
+        # Check: source and target are different
+        if source_table == target_table:
+            raise serializers.ValidationError("Source and target tables must be different")
+
+        # Check: source column exists
+        source_column_name = data.get('source_column', 'id')
+        source_columns = ColumnMetadata.objects.filter(
+            table=source_table,
+            column_name=source_column_name
+        )
+        if not source_columns.exists():
+            raise serializers.ValidationError(f"Column '{source_column_name}' does not exist in source table")
+
+        # Check: no duplicate relationship
+        if self.instance is None:  # Creating new relationship
+            existing = TableRelationship.objects.filter(
+                source_table=source_table,
+                target_table=target_table,
+                target_column=data.get('target_column')
+            )
+            if existing.exists():
+                raise serializers.ValidationError("A relationship with these parameters already exists")
+
+        return data

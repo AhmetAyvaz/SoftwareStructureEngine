@@ -148,6 +148,29 @@ export interface TableMetadata {
   updated_at: string;
 }
 
+export interface TableRelationship {
+  id: number;
+  name: string;
+  description: string;
+  relationship_type: 'one_to_many' | 'many_to_many';
+  source_table: number;
+  source_table_name: string;
+  source_table_display: string;
+  source_column: string;
+  target_table: number;
+  target_table_name: string;
+  target_table_display: string;
+  target_column: string;
+  junction_table_name?: string;
+  on_delete: 'CASCADE' | 'SET_NULL' | 'PROTECT' | 'RESTRICT';
+  is_active: boolean;
+  is_applied_to_db: boolean;
+  created_at: string;
+  updated_at: string;
+  created_by?: number;
+  created_by_username?: string;
+}
+
 export interface TableDataResponse {
   schema: TableMetadata;
   data: Record<string, any>[];
